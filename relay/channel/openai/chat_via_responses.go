@@ -93,7 +93,7 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 			return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 		}
 	}
-	responseBody, err = relaycommon.PatchForcedServiceTierResponse(responseBody, info)
+	responseBody, err = relaycommon.PatchClientResponseJSON(responseBody, info)
 	if err != nil {
 		return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 	}
@@ -140,7 +140,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			return true
 		}
 		if info.RelayFormat == types.RelayFormatOpenAI {
-			if err := sendTierStreamObject(c, info, chunk); err != nil {
+			if err := sendClientStreamObject(c, info, chunk); err != nil {
 				streamErr = types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
 				return false
 			}
@@ -544,7 +544,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		if helper.ShouldScaleResponseUsage(info) {
 			clientUsage = helper.ScaleOpenAIUsageForRelayResponse(usage, info)
 		}
-		if err := sendTierStreamObject(c, info, helper.GenerateFinalUsageResponse(responseId, createAt, model, *clientUsage)); err != nil {
+		if err := sendClientStreamObject(c, info, helper.GenerateFinalUsageResponse(responseId, createAt, model, *clientUsage)); err != nil {
 			return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponse, http.StatusInternalServerError)
 		}
 	}

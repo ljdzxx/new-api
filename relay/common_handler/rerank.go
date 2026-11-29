@@ -76,6 +76,9 @@ func RerankHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 	if helper.ShouldScaleResponseUsage(info) {
 		clientResp.Usage = *helper.ScaleOpenAIUsageForRelayResponse(&jinaResp.Usage, info)
 	}
-	c.JSON(http.StatusOK, clientResp)
+	c.JSON(http.StatusOK, struct {
+		dto.RerankResponse
+		Model string `json:"model,omitempty"`
+	}{RerankResponse: clientResp, Model: info.ForcedResponseModel()})
 	return &jinaResp.Usage, nil
 }

@@ -58,6 +58,10 @@ func OpenaiImageHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.
 			return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 		}
 	}
+	clientBody, err = relaycommon.PatchClientResponseJSON(clientBody, info)
+	if err != nil {
+		return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
+	}
 	service.IOCopyBytesGracefully(c, resp, clientBody)
 
 	normalizeOpenAIUsage(&usageResp.Usage)
@@ -141,7 +145,7 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 				completedImages++
 			}
 		}
-		if err := writeOpenaiImageStreamChunk(c, raw); err != nil {
+		if err := writeOpenaiImageStreamChunk(c, info, raw); err != nil {
 			sr.Stop(err)
 		}
 	})
@@ -173,7 +177,11 @@ func OpenaiImageStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp 
 // writeOpenaiImageStreamChunk rebuilds the SSE frame for an image stream chunk:
 // it emits an "event:" line derived from the JSON "type" field (when present)
 // followed by the verbatim "data:" payload, mirroring helper.ResponseChunkData.
-func writeOpenaiImageStreamChunk(c *gin.Context, data []byte) error {
+func writeOpenaiImageStreamChunk(c *gin.Context, info *relaycommon.RelayInfo, data []byte) error {
+	data, err := relaycommon.PatchClientResponseJSON(data, info)
+	if err != nil {
+		return err
+	}
 	var payload struct {
 		Type string `json:"type"`
 	}
@@ -304,7 +312,7 @@ func openaiImageJSONAsStreamHandler(c *gin.Context, info *relaycommon.RelayInfo,
 				return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
 			}
 		}
-		if writeErr := writeOpenaiImageStreamChunk(c, payload); writeErr != nil {
+		if writeErr := writeOpenaiImageStreamChunk(c, info, payload); writeErr != nil {
 			if info != nil && info.StreamStatus != nil {
 				info.StreamStatus.SetEndReason(relaycommon.StreamEndReasonClientGone, writeErr)
 			}

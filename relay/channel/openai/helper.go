@@ -52,6 +52,10 @@ func handleClaudeFormat(c *gin.Context, data string, info *relaycommon.RelayInfo
 				return err
 			}
 		}
+		jsonData, err = relaycommon.PatchClientResponseJSON(jsonData, info)
+		if err != nil {
+			return err
+		}
 		if err := helper.ClaudeDataBytes(c, resp.Type, jsonData); err != nil {
 			return err
 		}
@@ -86,6 +90,10 @@ func handleGeminiFormat(c *gin.Context, data string, info *relaycommon.RelayInfo
 	}
 
 	// send gemini format response
+	geminiResponseStr, err = relaycommon.PatchClientResponseJSON(geminiResponseStr, info)
+	if err != nil {
+		return err
+	}
 	c.Render(-1, common.CustomEvent{Data: "data: " + string(geminiResponseStr)})
 	_ = helper.FlushWriter(c)
 	return nil
@@ -219,7 +227,7 @@ func HandleFinalResponse(c *gin.Context, info *relaycommon.RelayInfo, lastStream
 			}
 			response := helper.GenerateFinalUsageResponse(responseId, createAt, model, *clientUsage)
 			response.SetSystemFingerprint(systemFingerprint)
-			if err := sendTierStreamObject(c, info, response); err != nil {
+			if err := sendClientStreamObject(c, info, response); err != nil {
 				logger.LogWarn(c, "failed to write final chat usage: "+err.Error())
 				return
 			}

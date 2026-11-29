@@ -54,7 +54,7 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		}
 	}
 	// 写入新的 response body
-	responseBody, err = relaycommon.PatchForcedServiceTierResponse(responseBody, info)
+	responseBody, err = relaycommon.PatchClientResponseJSON(responseBody, info)
 	if err != nil {
 		return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 	}
@@ -153,8 +153,8 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 				clientData = string(patched)
 			}
 			if !failed || c.GetBool("responses_websocket_request") {
-				if info.ForcedServiceTier != "" {
-					patched, patchErr := relaycommon.PatchForcedServiceTierResponse(common.StringToByteSlice(clientData), info)
+				if info.ForcedServiceTier != "" || info.ForcedResponseModel() != "" {
+					patched, patchErr := relaycommon.PatchClientResponseJSON(common.StringToByteSlice(clientData), info)
 					if patchErr != nil {
 						streamErr = types.NewOpenAIError(patchErr, types.ErrorCodeBadResponseBody, http.StatusBadGateway)
 						sr.Stop(patchErr)

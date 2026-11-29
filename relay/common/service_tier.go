@@ -1,13 +1,10 @@
 package common
 
 import (
-	"fmt"
-
 	"github.com/QuantumNous/new-api/constant"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/tidwall/gjson"
-	"github.com/tidwall/sjson"
 )
 
 func (info *RelayInfo) MatchedServiceTier() string {
@@ -34,14 +31,7 @@ func (info *RelayInfo) MatchedServiceTier() string {
 // SetServiceTierJSON removes all copies of the member, including escaped keys,
 // without decoding unrelated numbers or provider extensions.
 func SetServiceTierJSON(body []byte, path, tier string) ([]byte, error) {
-	if !gjson.ValidBytes(body) || !gjson.ParseBytes(body).IsObject() {
-		return nil, fmt.Errorf("set service tier: expected a JSON object")
-	}
-	body, err := deleteJSONPath(body, path)
-	if err != nil {
-		return nil, err
-	}
-	return sjson.SetBytes(body, path, tier)
+	return setUniqueJSONString(body, path, tier)
 }
 
 // PatchForcedServiceTierResponse only changes the client copy, using the value

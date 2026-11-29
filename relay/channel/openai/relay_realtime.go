@@ -136,6 +136,11 @@ func OpenaiRealtimeHandler(c *gin.Context, info *relaycommon.RelayInfo) (*types.
 						return
 					}
 				}
+				clientMessage, err = relaycommon.PatchClientResponseJSON(clientMessage, info)
+				if err != nil {
+					errChan <- err
+					return
+				}
 				err = helper.WssString(c, clientConn, string(clientMessage))
 				if err != nil {
 					errChan <- fmt.Errorf("error writing to client: %v", err)

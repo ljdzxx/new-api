@@ -49,7 +49,7 @@ func OaiResponsesCompactionHandler(c *gin.Context, resp *http.Response, info *re
 			return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 		}
 	}
-	clientBody, err = relaycommon.PatchForcedServiceTierResponse(clientBody, info)
+	clientBody, err = relaycommon.PatchClientResponseJSON(clientBody, info)
 	if err != nil {
 		return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 	}

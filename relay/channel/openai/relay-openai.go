@@ -33,7 +33,7 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 	}
 
 	if !forceFormat && !thinkToContent {
-		return sendTierStreamData(c, info, data)
+		return sendClientStreamData(c, info, data)
 	}
 
 	var lastStreamResponse dto.ChatCompletionsStreamResponse
@@ -42,7 +42,7 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 	}
 
 	if !thinkToContent {
-		return sendTierStreamObject(c, info, lastStreamResponse)
+		return sendClientStreamObject(c, info, lastStreamResponse)
 	}
 
 	hasThinkingContent := false
@@ -70,12 +70,12 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 			}
 			info.ThinkingContentInfo.IsFirstThinkingContent = false
 			info.ThinkingContentInfo.HasSentThinkingContent = true
-			return sendTierStreamObject(c, info, response)
+			return sendClientStreamObject(c, info, response)
 		}
 	}
 
 	if lastStreamResponse.Choices == nil || len(lastStreamResponse.Choices) == 0 {
-		return sendTierStreamObject(c, info, lastStreamResponse)
+		return sendClientStreamObject(c, info, lastStreamResponse)
 	}
 
 	// Process each choice
@@ -90,7 +90,7 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 				response.Choices[j].Delta.Reasoning = nil
 			}
 			info.ThinkingContentInfo.SendLastThinkingContent = true
-			if err := sendTierStreamObject(c, info, response); err != nil {
+			if err := sendClientStreamObject(c, info, response); err != nil {
 				return err
 			}
 		}
@@ -107,7 +107,7 @@ func sendStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string, fo
 		}
 	}
 
-	return sendTierStreamObject(c, info, lastStreamResponse)
+	return sendClientStreamObject(c, info, lastStreamResponse)
 }
 
 func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response) (*dto.Usage, *types.NewAPIError) {
@@ -349,7 +349,7 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 			return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 		}
 	}
-	responseBody, err = relaycommon.PatchForcedServiceTierResponse(responseBody, info)
+	responseBody, err = relaycommon.PatchClientResponseJSON(responseBody, info)
 	if err != nil {
 		return nil, types.NewError(err, types.ErrorCodeBadResponseBody)
 	}

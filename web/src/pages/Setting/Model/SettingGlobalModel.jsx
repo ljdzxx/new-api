@@ -68,6 +68,7 @@ const chatCompletionsToResponsesPolicyAllChannelsExample = JSON.stringify(
 
 const defaultGlobalSettingInputs = {
   'global.pass_through_request_enabled': false,
+  'global.openai_force_request_model_enabled': false,
   'global.response_usage_scale_enabled': true,
   'global.thinking_model_blacklist': '[]',
   'global.chat_completions_to_responses_policy': '{}',
@@ -217,6 +218,21 @@ export default function SettingGlobalModel(props) {
                   }
                   extraText={t(
                     '开启后，API响应中的token会按系统、用户和渠道全局模型倍率缩放；透传请求体渠道除外',
+                  )}
+                />
+              </Col>
+              <Col xs={24} sm={12} md={8} lg={8} xl={8}>
+                <Form.Switch
+                  label={t('OpenAI强制响应模型与请求模型一致')}
+                  field={'global.openai_force_request_model_enabled'}
+                  onChange={(value) =>
+                    setInputs({
+                      ...inputs,
+                      'global.openai_force_request_model_enabled': value,
+                    })
+                  }
+                  extraText={t(
+                    '仅对 OpenAI 类型的上游渠道生效。普通响应和 SSE 流式响应均返回客户端请求的原始模型名。',
                   )}
                 />
               </Col>

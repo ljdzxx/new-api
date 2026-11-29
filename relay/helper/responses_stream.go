@@ -114,7 +114,7 @@ func WriteResponsesStreamFailure(c *gin.Context, apiErr *types.NewAPIError, info
 	if err != nil {
 		return err
 	}
-	data, err = relaycommon.PatchForcedServiceTierResponse(data, info)
+	data, err = relaycommon.PatchClientResponseJSON(data, info)
 	if err != nil {
 		return err
 	}

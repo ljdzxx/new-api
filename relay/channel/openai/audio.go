@@ -51,7 +51,10 @@ func OpenaiTTSHandler(c *gin.Context, resp *http.Response, info *relaycommon.Rel
 					usage.TotalTokens = simpleResponse.TotalTokens
 				}
 			}
-			_ = helper.StringData(c, data)
+			if err := sendClientStreamData(c, info, data); err != nil {
+				logger.LogError(c, err.Error())
+				return false
+			}
 			return true
 		})
 	} else {
@@ -129,6 +132,10 @@ func OpenaiSTTHandler(c *gin.Context, resp *http.Response, info *relaycommon.Rel
 		if err != nil {
 			return types.NewError(err, types.ErrorCodeBadResponseBody), nil
 		}
+	}
+	clientBody, err = relaycommon.PatchClientResponseJSON(clientBody, info)
+	if err != nil {
+		return types.NewError(err, types.ErrorCodeBadResponseBody), nil
 	}
 	service.IOCopyBytesGracefully(c, resp, clientBody)
 

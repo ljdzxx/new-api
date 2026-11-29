@@ -1,5 +1,7 @@
 {
   "translation": {
+    "OpenAI强制响应模型与请求模型一致": "Renvoyer le nom du modèle demandé dans les réponses OpenAI",
+    "仅对 OpenAI 类型的上游渠道生效。普通响应和 SSE 流式响应均返回客户端请求的原始模型名。": "S’applique uniquement aux canaux OpenAI en amont. Les réponses classiques et les flux SSE renvoient le nom du modèle demandé par le client.",
     "Vertex API 版本": "Version de l’API Vertex",
     "Google 模型默认使用 v1；需要预览功能时可选择 v1beta1。": "Les modèles Google utilisent v1 par défaut ; sélectionnez v1beta1 pour les fonctionnalités en aperçu.",
     "仅对 OpenAI 协议的 Chat Completions、Responses 和 Responses Compact 生效。": "S'applique uniquement à Chat Completions, Responses et Responses Compact utilisant le protocole OpenAI.",

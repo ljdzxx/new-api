@@ -7,6 +7,17 @@ import (
 	"github.com/tidwall/sjson"
 )
 
+func setUniqueJSONString(body []byte, path, value string) ([]byte, error) {
+	if !gjson.ValidBytes(body) || !gjson.ParseBytes(body).IsObject() {
+		return nil, fmt.Errorf("set %s: expected a JSON object", path)
+	}
+	body, err := deleteJSONPath(body, path)
+	if err != nil {
+		return nil, err
+	}
+	return sjson.SetBytes(body, path, value)
+}
+
 // deleteJSONPath edits only the selected member. Repeat for duplicate keys so
 // a disabled option cannot survive under a second copy of the same key.
 func deleteJSONPath(body []byte, path string) ([]byte, error) {

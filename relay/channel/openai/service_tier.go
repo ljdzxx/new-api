@@ -7,21 +7,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func sendTierStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string) error {
-	if info == nil || info.ForcedServiceTier == "" {
+func sendClientStreamData(c *gin.Context, info *relaycommon.RelayInfo, data string) error {
+	if info == nil || (info.ForcedServiceTier == "" && info.ForcedResponseModel() == "") {
 		return helper.StringData(c, data)
 	}
-	body, err := relaycommon.PatchForcedServiceTierResponse(common.StringToByteSlice(data), info)
+	body, err := relaycommon.PatchClientResponseJSON(common.StringToByteSlice(data), info)
 	if err != nil {
 		return err
 	}
 	return helper.StringData(c, string(body))
 }
 
-func sendTierStreamObject(c *gin.Context, info *relaycommon.RelayInfo, object any) error {
+func sendClientStreamObject(c *gin.Context, info *relaycommon.RelayInfo, object any) error {
 	body, err := common.Marshal(object)
 	if err != nil {
 		return err
 	}
-	return sendTierStreamData(c, info, string(body))
+	return sendClientStreamData(c, info, string(body))
 }

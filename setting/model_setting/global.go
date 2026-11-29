@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/config"
 )
 
@@ -33,6 +34,7 @@ func (p ChatCompletionsToResponsesPolicy) IsChannelEnabled(channelID int, channe
 }
 
 type GlobalSettings struct {
+	OpenAIForceRequestModelEnabled   bool                             `json:"openai_force_request_model_enabled"`
 	PassThroughRequestEnabled        bool                             `json:"pass_through_request_enabled"`
 	ResponseUsageScaleEnabled        bool                             `json:"response_usage_scale_enabled"`
 	ThinkingModelBlacklist           []string                         `json:"thinking_model_blacklist"`
@@ -63,6 +65,12 @@ func init() {
 
 func GetGlobalSettings() *GlobalSettings {
 	return &globalSettings
+}
+
+func ShouldForceOpenAIResponseModel() bool {
+	common.OptionMapRWMutex.RLock()
+	defer common.OptionMapRWMutex.RUnlock()
+	return globalSettings.OpenAIForceRequestModelEnabled
 }
 
 // ShouldPreserveThinkingSuffix 判断模型是否配置为保留 thinking/-nothinking/-low/-high/-medium 后缀

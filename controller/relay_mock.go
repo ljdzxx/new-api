@@ -167,6 +167,9 @@ func mockTestModel(info *relaycommon.RelayInfo) string {
 	if info == nil {
 		return ""
 	}
+	if modelName := info.ForcedResponseModel(); modelName != "" {
+		return modelName
+	}
 	if info.UpstreamModelName != "" {
 		return info.UpstreamModelName
 	}

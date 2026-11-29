@@ -114,6 +114,7 @@ type RelayInfo struct {
 	RelayMode              int
 	OriginModelName        string
 	ClientModelName        string
+	requestedResponseModel string // Snapshot before any channel mapping or per-attempt pricing adjustments.
 	RequestURLPath         string
 	RequestHeaders         map[string]string
 	ShouldIncludeUsage     bool
@@ -573,6 +574,9 @@ func genBaseRelayInfo(c *gin.Context, request dto.Request) *RelayInfo {
 		},
 	}
 
+	if model_setting.ShouldForceOpenAIResponseModel() {
+		info.requestedResponseModel = common.GetStringIfEmpty(info.ClientModelName, info.OriginModelName)
+	}
 	if info.RelayMode == relayconstant.RelayModeUnknown {
 		info.RelayMode = c.GetInt("relay_mode")
 	}
