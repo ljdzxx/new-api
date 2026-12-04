@@ -93,8 +93,12 @@ func (provider *EpayPaymentProvider) CreateTopupCheckout(request *types.TopupChe
 	if err := validateEpayQuoteToken(quote, request.QuoteToken); err != nil {
 		return nil, err
 	}
-	if _, err := model.GetUserById(request.UserID, false); err != nil {
+	user, err := model.GetUserById(request.UserID, false)
+	if err != nil {
 		return nil, fmt.Errorf("用户不存在")
+	}
+	if user.Quota > common.MaxWalletQuota-quote.CreditQuota {
+		return nil, fmt.Errorf("本次充值将使钱包余额超过安全上限")
 	}
 	client, err := NewEpayClient(revision)
 	if err != nil {

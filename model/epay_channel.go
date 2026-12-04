@@ -260,7 +260,7 @@ func CompleteEpayTopupWithDifference(tradeNo string, difference decimal.Decimal)
 			return ErrTopUpStatusInvalid
 		}
 		result = transaction.Model(&User{}).
-			Where("id = ? AND quota <= ?", topup.UserId, common.MaxQuota-topup.CreditQuota).
+			Where("id = ? AND quota <= ?", topup.UserId, common.MaxWalletQuota-topup.CreditQuota).
 			Update("quota", gorm.Expr("quota + ?", topup.CreditQuota))
 		if result.Error != nil {
 			return result.Error

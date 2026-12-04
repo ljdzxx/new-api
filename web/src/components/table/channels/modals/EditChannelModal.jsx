@@ -346,6 +346,7 @@ const EditChannelModal = (props) => {
     allow_inference_geo: false,
     allow_speed: false,
     claude_beta_query: false,
+    deepseek_messages_path: '',
     upstream_model_update_check_enabled: false,
     upstream_model_update_auto_sync_enabled: false,
     upstream_model_update_last_check_time: 0,
@@ -1096,6 +1097,7 @@ const EditChannelModal = (props) => {
         data.error_intercept_message = '';
       }
 
+      data.deepseek_messages_path = '';
       if (data.settings) {
         try {
           const parsedSettings = JSON.parse(data.settings);
@@ -1103,6 +1105,8 @@ const EditChannelModal = (props) => {
             parsedSettings.azure_responses_version || '';
           // 读取 Vertex 密钥格式
           data.advanced_custom = parsedSettings.advanced_custom;
+          data.deepseek_messages_path =
+            parsedSettings.deepseek_messages_path || '';
           data.tool_loss_policy = parsedSettings.tool_loss_policy || 'allow';
           Object.assign(
             data,
@@ -2154,6 +2158,12 @@ const EditChannelModal = (props) => {
     // type === 41 (Vertex): 始终保存 vertex_key_type 到 settings，避免编辑时被重置
     settings = writeVertexChannelSettings(settings, localInputs);
     settings = writeAdvancedCustomSettings(settings, localInputs);
+    const deepseekMessagesPath = localInputs.deepseek_messages_path?.trim();
+    if (localInputs.type === 43 && deepseekMessagesPath) {
+      settings.deepseek_messages_path = deepseekMessagesPath;
+    } else {
+      delete settings.deepseek_messages_path;
+    }
 
     // type === 1 (OpenAI) 或 type === 14 (Claude): 设置字段透传控制（显式保存布尔值）
     if (localInputs.type === 1 || localInputs.type === 14) {
@@ -2238,6 +2248,7 @@ const EditChannelModal = (props) => {
     delete localInputs.allow_inference_geo;
     delete localInputs.allow_speed;
     delete localInputs.claude_beta_query;
+    delete localInputs.deepseek_messages_path;
     delete localInputs.upstream_model_update_check_enabled;
     delete localInputs.upstream_model_update_auto_sync_enabled;
     delete localInputs.upstream_model_update_last_check_time;
@@ -3532,6 +3543,21 @@ const EditChannelModal = (props) => {
                             />
                           </div>
                         )}
+
+                      {inputs.type === 43 && (
+                        <Form.Input
+                          field='deepseek_messages_path'
+                          label={t('Messages 上游路径')}
+                          placeholder='/anthropic/v1/messages'
+                          extraText={t(
+                            '留空使用 /anthropic/v1/messages。兼容网关可填写 /v1/messages。',
+                          )}
+                          onChange={(value) =>
+                            handleInputChange('deepseek_messages_path', value)
+                          }
+                          showClear
+                        />
+                      )}
 
                       {inputs.type === 22 && (
                         <div>

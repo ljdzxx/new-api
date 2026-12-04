@@ -271,5 +271,60 @@ C:\Users\ray\AppData\Local\Temp\new-api-production-responses-probe\sse-channel31
 - 两笔预估日志的 `output_estimate_source` 均为 `max_tokens`，失败请求的输出上限估算为 64，后一笔为 64000；输入 token 估算分别为 42555 与 33755。这些是请求预估值，不是实际消耗，说明不能把后一笔当作参数完全相同的重放。此前同一用户/令牌/模型/渠道的两笔请求也分别在 16:37:01 和 16:37:06 返回 HTTP 200。
 - 可能是辅助短输出请求失败后主请求继续，或客户端改变参数后另发请求；仅凭相邻时间、相同令牌和模型，不能证明业务上的重试关系。缺少两笔 thinking 字段及客户端调用用途，尚不能判断具体是哪一种；HTTP 200 也不单独证明流式响应正常完成。
 
+## 2026-11-29 OpenAI 渠道响应模型名复测
+
+- 北京时间 10:33，经 `api.jucodex.com` 对 `gpt-6-astra` 和 `gpt-6.1-sol` 分别测试 Chat Completions、Responses 的 JSON 和 SSE。8 个请求均返回 HTTP 200 和文本 `OK`，8 个请求 ID 均在 new-api slave 的渠道 260 日志中匹配。Nginx 当时指向 13001，Responses 选渠日志记录 `channel_type=1`。
+- 两个别名的 JSON 响应均返回请求原名。每个 Chat SSE 的 4 个数据块（含用量块）均返回请求原名，并收到 `[DONE]`。每个 Responses SSE 的 3 个响应对象均返回请求原名，并收到 `response.completed`。两次 Responses SSE 的请求 ID 分别为 `20261129023342609726180SKmXKGzB` 和 `20261129023347677717022ZZsJkK5A`。
+- 选渠日志生成于模型映射之前。此次客户端结果验证了响应模型名，实际发往上游的模型名仍需通过对应消费日志的管理员字段 `other.admin_info.upstream_model` 核实。
+
+## 2026-12-01 渠道 362 的 Gemini Messages 请求返回 400
+
+- 北京时间 12:38:43–12:38:52，三个指定请求均在 new-api slave（13001）命中，路径为 `POST /v1/messages?beta=true`，用户 ID 为 91。渠道 362 使用 Gemini 适配器，入站与上游模型名均为 `gemini-4-neon`。三笔均通过额度检查，日志均记录 `upstream_status=400`、`mapped_status=400`、`retry=0`，最终访问状态均为 400。
+- 上游错误文本为 `The upstream service returned an error.`，附渠道侧请求 ID。按时间顺序，本地与上游 ID 的对应关系为：
+
+| new-api Request ID | 渠道侧 Request ID | 请求耗时 |
+|---|---|---:|
+| `20261201043843318947744QqIQ9RIT` | `202612010438458093808338268d9d6fdcQmNzh` | 6.995 s |
+| `20261201043850555575288AEyQ4AT6` | `202612010438509786718078268d9d6PGZnfvdc` | 0.662 s |
+| `20261201043851812572876EJ2Hdwp3` | `202612010438521891215938268d9d6xSlGx29W` | 0.581 s |
+
+- 渠道 362 指向 `localhost-sub2`，当前 Nginx 的 `sub2_backend` 指向 8081（sub2api slave）。按上游错误中的三个 ID 精确关联 sub2api 的 `ops_error_logs` 记录 12276505、12276506、12276507。三笔均进入 `/v1beta/models/gemini-4-neon:streamGenerateContent`，最终由上游账号 96 返回 HTTP 400、`INVALID_ARGUMENT`。首笔先由账号 98 返回 502（`Upstream access forbidden, please contact administrator`），sub2api 随后切到账号 96；另两笔各只有一次上游错误事件。
+- 北京时间 12:37:30–12:40:00，在 new-api slave 同时匹配渠道 362、该模型的预估日志及最终访问日志，得到 18 笔 Messages 请求，其中 17 笔 HTTP 400、1 笔 HTTP 200。三笔目标请求均关闭原始请求体透传，现有错误记录没有给出具体失败字段。进一步定位应由账号 96 的供方按表中上游 ID 查询原始校验详情。
+
+### 同日 12:51–12:54 公网 SSE 复测
+
+- 使用当次提供的测试凭据请求 `POST /v1/messages?beta=true` 和 `gemini-4-neon`。13 个请求均返回 HTTP 200、文本 `OK`、`stop_reason=end_turn` 及 `message_stop`。覆盖最小文本、输出上限 32000、单工具声明及历史、enabled/adaptive thinking，以及并行工具结果顺序、倒序和一个结果 ID 不匹配的合成样例。最后一个样例验证了当次请求能完成，未检验上游对工具结果的语义理解。
+- Claude Code 2.1.333 在隔离空目录中生成工具声明和请求选项。使用实际 beta 请求头，先测试 3 个工具，再测试含 22 个工具及 thinking、context_management、output_config 的请求。长上下文样例共 181887 字节，new-api 预估输入 36928 tokens，sub2api 对应消费记录输入为 40060 tokens。该样例 ID 为 `20261201045305335407118tPgqWXGD`，最小请求为 `20261201045139637605537fuYycIpF`。
+- 探针使用合成内容；历史请求来自 Claude Code 2.1.332，日志中的 new-api 用户 ID 为 91，本次测试凭据对应用户 ID 为 1。new-api 探针日志按本地 Request ID 核对，sub2api 消费记录按模型、分组、完成时间及输出 token 数对照。现有测试未复现历史 400。
+
+### 同日 12:58–13:04 原版 Claude Code 直连复现
+
+- 在隔离目录使用实际 Claude Code 2.1.332 二进制直接访问公网端点，客户端自行构造请求、接收响应。默认配置下，简短文本请求 `2026120104590021993588IAUIak8M` 和读文件请求 `20261201045928952437333ZtRRV3gk` 均最终返回 400。再以官方 Agent SDK 0.3.332 启动同一二进制，指定 VS Code entrypoint，请求 `20261201050203936532016ruKsZFiq` 同样失败。生产日志中该请求的 User-Agent 与历史故障逐字相同，三笔都匹配 new-api 渠道 362 及 sub2api 上游账号 96。SDK 测试覆盖客户端调用链，未运行 VS Code 图形界面或恢复用户会话。
+- 用回环采集隔离测试会话的客户端请求做字段对照。原请求复测为 400，保留其他字段，仅替换顶层 `system` 为简短中性提示后为 200 并收到 `message_stop`。去掉工具、替换用户消息或去掉 thinking 等选项，仍为 400。单独保留 `x-anthropic-billing-header` 文本块为 400，单独保留默认长系统说明也为 400；同长度的中性文本为 200。报错只给出通用消息，尚无供方内部校验规则。
+- 用原版 CLI 做两项配置的交叉对照。仅设 `CLAUDE_CODE_ATTRIBUTION_HEADER=0` 仍为 400，仅通过 `--system-prompt` 替换默认说明也为 400。两项同时使用，CLI 成功执行 Glob、Read 并返回本地测试文件中的标记，三次 new-api 请求均为 200。官方 SDK 用相同环境变量与自定义 `systemPrompt` 也完成三轮工具对话，最终请求 `20261201050426107311520POuZkn5w`。这属于诊断对照，会替换客户端默认系统说明，未部署生产修复。
+
+- 13:10 渠道参数覆盖验证：用本地 Gemini 适配器转换上次捕获的隔离 CLI 请求，经实际覆盖引擎执行 `set systemInstruction.parts.0.text`，内容为 `You are a helpful coding assistant. Use the requested tools and respond briefly.`。以 AND 同时匹配原模型 `gemini-4-neon`、路径前缀 `/v1/messages`、User-Agent 前缀 `claude-cli/`、该文本前缀 `x-anthropic-billing-header:`。六组命中与跳过测试通过。把生成的 Gemini 请求体通过公网原生流式接口发送，请求 `20261201051003703958173erDeiVKF` 返回 HTTP 200、预期文本和 `finishReason=STOP`。生产参数覆盖未修改；这条规则会整体替换命中请求的合并系统文本，包括其中附加的自定义指令。
+
+## 2026-12-04 微信充值成功通知与主动查单状态不一致
+
+- 北京时间 08:47:58 和 08:48:38，new-api slave（13001）两次收到收单号 `20261204084444557222`、本站商户单号 `USR6536NOhQilh41796345083` 的充值通知。两次均为 `wxpay`、金额 5 元、`TRADE_SUCCESS`，源站访问日志均记录 HTTP 200。
+- 两次回调在同一商户单号下均记录 `epay order is not paid: status=0`。本站主动查单要求支付状态为 `1`，因此这两次均在充值入账前返回 `fail`。支付平台原始收款流水和本站订单最终账务状态未核验。
+
+## 2026-12-04 微信充值支付已核实，本站余额更新失败
+
+- 系统单号 `20261204102840494665`，商户单号 `USR1NOYB0Xq71796351320`。北京时间 10:29:44、10:30:37，源站与 new-api slave（13001）均记录该单的 1 元微信支付成功通知，两次 HTTP 状态均为 200。
+- 两次应用日志都记录“易支付充值已核实支付通知，入账失败”，错误为“用户不存在或余额超过安全上限”。支付校验已通过，余额更新未命中用户行，事务回滚，回调返回 `fail`。
+- 北京时间 10:47，管理员放通固定只读命令 `wallet-order-102840`。沿用本手册 SSH 入口执行该命令，查询仅关联此单与所属钱包。数据库显示用户存在且未软删除，钱包原有额度已经超过易支付入账上限 2,147,483,647，本单应增加 525,000 额度。订单当时仍为 `pending`，`complete_time=0`。结合两次入账错误，已定位为钱包余额上限。该查询未覆盖历史余额流水。
+- 易支付创建充值单时检查用户存在、报价和渠道限制，余额加上本单额度是否超限留到支付核实后的入账事务才检查。这使余额已超限的用户仍可下单并完成外部付款。易支付后台补单走同一入账检查。
+
+## 2026-12-04 渠道 368 的 DeepSeek Messages 请求返回 HTML
+
+- 北京时间 15:20–16:50，new-api slave（13001）日志按请求 ID 去重，用户 470、令牌 7639 的 41 笔请求均进入渠道 368 的 `POST /v1/messages`，其中 `deepseek-flash` 26 笔、`deepseek-v4-pro` 15 笔。41 笔最终均为 HTTP 200，总 token 数均为 0。指定请求 `20261204084808843089694X0KTaStG` 通过钱包余额检查，耗时约 208 ms。同秒同路径唯一的源站访问记录为 HTTP 200、响应体 75,403 字节、User-Agent 为 `Go-http-client/2.0`。
+- 16:55 使用单独的测试令牌 7643 经公网复测，四笔均命中渠道 368。Flash 分别测试 `max_tokens=64` 和 `100000`，Pro 测试 64，另测 Flash 的 `/v1/messages?beta=true`。四笔均为 HTTP 200、`Content-Type: text/event-stream`，实际正文均为 75,403 字节的 HTML，标题为 `AIHub - AI API Gateway`，没有 SSE 事件。Flash 首笔请求 ID 为 `20261204085527861852011cE1M1nbR`。
+- 16:56 原版 Claude Code 2.1.336 在隔离配置下用同一测试令牌请求 `deepseek-flash`。两笔均命中渠道 368 和 `/v1/messages?beta=true`。第一笔为 200、总 token 数 0，第二笔 `20261204085644194982224VNMRYXmu` 返回 500，错误为 `invalid character '<' looking for beginning of value`，CLI 以错误退出。历史故障请求正文未采集，渠道实际出站 URL 和 AIHub 路由配置未核验。
+
+- 17:01:13 的后台“模型测试”（管理请求 `20261204090112985709636I7O5SdyS`）明确指定 `model=deepseek-flash`、`endpoint_type=anthropic`、`stream=true`。渠道 368 的测试响应日志以 `<!doctype html>` 开头，按流式测试的 8 KiB 上限截取，截取部分没有 SSE 事件。当前测试逻辑检查 JSON 或 SSE 中的显式错误，HTML 可通过检查并写入“模型测试”消费日志。
+- 同次测试日志记录渠道类型 43（DeepSeek）、Base URL 为 `https://aihub.dog`、模型未映射。生产工作目录的 DeepSeek 适配器在 Claude 格式下拼接 `/anthropic/v1/messages`。对 AIHub 直接发送两笔不带凭据、其余相同的 Messages POST，`/anthropic/v1/messages` 返回 HTTP 200、`text/html`、75,403 字节，页面标题为 `AIHub - AI API Gateway`；`/v1/messages` 返回 HTTP 401、JSON，明确要求 API Key。前者复现故障网页，后者进入 API 鉴权；后者携带有效上游凭据的推理结果尚未验证。
+
 本文含内部地址和运维路径，未经要求不公开发布。实际 API Key、SSH 私钥、生产 .env 及未筛选完整日志不写入本文或 Git。
 

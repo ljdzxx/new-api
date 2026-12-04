@@ -7,13 +7,15 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-// Quota conversions are centralized here so every billing path shares one
-// saturation + logging policy. Quota columns (user/token/log) are 32-bit
-// integers in the database, so an oversized product must clamp to the int32
-// range instead of wrapping around and turning a charge into a credit.
+// Bound individual charges and token counts before conversion. An oversized
+// product must never wrap around and turn a charge into a credit.
 const (
 	MaxQuota = math.MaxInt32
 	MinQuota = math.MinInt32
+
+	// Wallet balances use a signed 64-bit database column and a Go int.
+	// MaxInt is MaxInt64 on amd64/arm64 and keeps balances readable on narrower builds.
+	MaxWalletQuota = math.MaxInt
 )
 
 // Clamp kinds reported by QuotaClamp.Kind.

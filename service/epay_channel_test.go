@@ -437,6 +437,14 @@ func TestEpayChannelRevisionAndCheckoutSnapshot(test *testing.T) {
 	_, err = provider.CreateTopupCheckout(request)
 	require.ErrorContains(test, err, "报价")
 	request.QuoteToken = quote.Token
+	maxStartingBalance := common.MaxWalletQuota - quote.CreditQuota
+	require.NoError(test, model.DB.Model(&user).Update("quota", maxStartingBalance+1).Error)
+	_, err = provider.CreateTopupCheckout(request)
+	require.ErrorContains(test, err, "钱包余额超过安全上限")
+	var orderCount int64
+	require.NoError(test, model.DB.Model(&model.TopUp{}).Where("user_id = ?", user.Id).Count(&orderCount).Error)
+	require.Zero(test, orderCount)
+	require.NoError(test, model.DB.Model(&user).Update("quota", maxStartingBalance).Error)
 	result, err := provider.CreateTopupCheckout(request)
 	require.NoError(test, err)
 	require.Equal(test, "https://pay.example.com/submit.php", result.Form.URL)

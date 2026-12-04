@@ -46,7 +46,7 @@ type User struct {
 	TelegramId               string                  `json:"telegram_id" gorm:"column:telegram_id;index"`
 	VerificationCode         string                  `json:"verification_code" gorm:"-:all"`                                    // this field is only for Email verification, don't save it to database!
 	AccessToken              *string                 `json:"access_token" gorm:"type:char(32);column:access_token;uniqueIndex"` // this token is for system management
-	Quota                    int                     `json:"quota" gorm:"type:int;default:0"`
+	Quota                    int                     `json:"quota" gorm:"size:64;default:0"`
 	UsedQuota                int                     `json:"used_quota" gorm:"type:int;default:0;column:used_quota"` // used quota
 	RequestCount             int                     `json:"request_count" gorm:"type:int;default:0;"`               // request number
 	GlobalModelRatio         float64                 `json:"-" gorm:"type:decimal(12,6);default:1;column:global_model_ratio"`

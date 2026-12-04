@@ -116,6 +116,7 @@ create_container() {
     --env "NODE_TYPE=$ROLE" \
     --env TZ=Asia/Shanghai \
     --add-host host.docker.internal:host-gateway \
+    --add-host localhost-sub2:172.17.0.1 \
     --mount "type=bind,source=$ENV_FILE,target=/app/.env,readonly" \
     --mount "type=bind,source=$DATA_DIR,target=/data" \
     "$IMAGE" --config /app/.env --log-dir /data/logs

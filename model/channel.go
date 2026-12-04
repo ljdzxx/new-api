@@ -976,9 +976,13 @@ func (channel *Channel) ValidateSettings() error {
 	if err := channelParams.Validate(); err != nil {
 		return err
 	}
-	if channel.Type == constant.ChannelTypeOpenAI && channel.OtherSettings != "" {
+	if channel.OtherSettings != "" && (channel.Type == constant.ChannelTypeOpenAI || channel.Type == constant.ChannelTypeDeepSeek) {
 		var other dto.ChannelOtherSettings
 		if err := common.UnmarshalJsonStr(channel.OtherSettings, &other); err != nil {
+			return err
+		}
+		if channel.Type == constant.ChannelTypeDeepSeek {
+			_, err := other.GetDeepSeekMessagesPath()
 			return err
 		}
 		return other.ServiceTierBilling.Validate()

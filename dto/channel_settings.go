@@ -2,6 +2,7 @@ package dto
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/QuantumNous/new-api/types"
@@ -197,6 +198,7 @@ type ChannelOtherSettings struct {
 	VertexProjectID                       string                    `json:"vertex_project_id,omitempty"` // Optional project for Vertex API key mode.
 	ServiceTierBilling                    *types.ServiceTierBilling `json:"service_tier_billing,omitempty"`
 	AzureResponsesVersion                 string                    `json:"azure_responses_version,omitempty"`
+	DeepSeekMessagesPath                  string                    `json:"deepseek_messages_path,omitempty"`
 	VertexKeyType                         VertexKeyType             `json:"vertex_key_type,omitempty"` // "json" or "api_key"
 	OpenRouterEnterprise                  *bool                     `json:"openrouter_enterprise,omitempty"`
 	ClaudeBetaQuery                       bool                      `json:"claude_beta_query,omitempty"`         // Claude 渠道是否强制追加 ?beta=true
@@ -213,6 +215,20 @@ type ChannelOtherSettings struct {
 	UpstreamModelUpdateLastDetectedModels []string                  `json:"upstream_model_update_last_detected_models,omitempty"` // 上次检测到的可加入模型
 	UpstreamModelUpdateLastRemovedModels  []string                  `json:"upstream_model_update_last_removed_models,omitempty"`  // 上次检测到的可删除模型
 	UpstreamModelUpdateIgnoredModels      []string                  `json:"upstream_model_update_ignored_models,omitempty"`       // 手动忽略的模型
+}
+
+func (s ChannelOtherSettings) GetDeepSeekMessagesPath() (string, error) {
+	path := strings.TrimSpace(s.DeepSeekMessagesPath)
+	if path == "" {
+		return "/anthropic/v1/messages", nil
+	}
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") || strings.ContainsAny(path, " \\?#") {
+		return "", fmt.Errorf("deepseek_messages_path must be a path starting with /, without a host, query or fragment")
+	}
+	if _, err := url.ParseRequestURI(path); err != nil {
+		return "", fmt.Errorf("invalid deepseek_messages_path: %w", err)
+	}
+	return path, nil
 }
 
 func (s *ChannelOtherSettings) IsOpenRouterEnterprise() bool {

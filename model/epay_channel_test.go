@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -164,7 +165,8 @@ func TestCompleteEpayTopupConcurrentAndIdempotent(test *testing.T) {
 
 func TestCompleteEpayTopupOverflowRollsBackAndCanRetry(test *testing.T) {
 	user, topup := createEpaySettlementFixture(test)
-	require.NoError(test, DB.Model(user).Update("quota", common.MaxQuota-topup.CreditQuota+1).Error)
+	maxStartingBalance := common.MaxWalletQuota - topup.CreditQuota
+	require.NoError(test, DB.Model(user).Update("quota", maxStartingBalance+1).Error)
 	require.ErrorContains(test, CompleteEpayTopup(topup.TradeNo), "安全上限")
 	var updated TopUp
 	require.NoError(test, DB.First(&updated, topup.Id).Error)
@@ -172,11 +174,34 @@ func TestCompleteEpayTopupOverflowRollsBackAndCanRetry(test *testing.T) {
 	require.Zero(test, updated.CompleteTime)
 	var updatedUser User
 	require.NoError(test, DB.First(&updatedUser, user.Id).Error)
-	require.Equal(test, common.MaxQuota-topup.CreditQuota+1, updatedUser.Quota)
-	require.NoError(test, DB.Model(user).Update("quota", 0).Error)
+	require.Equal(test, maxStartingBalance+1, updatedUser.Quota)
+	require.NoError(test, DB.Model(user).Update("quota", maxStartingBalance).Error)
 	require.NoError(test, CompleteEpayTopup(topup.TradeNo))
 	require.NoError(test, DB.First(&updatedUser, user.Id).Error)
-	require.Equal(test, topup.CreditQuota, updatedUser.Quota)
+	require.Equal(test, common.MaxWalletQuota, updatedUser.Quota)
+}
+
+func TestCompleteEpayTopupLargeWallet(t *testing.T) {
+	if strconv.IntSize < 64 {
+		t.Skip("wallet balance exceeds the native int range")
+	}
+	setupUserLevelUpgradeE2E(t, `[]`)
+	user := createRegisteredUser(t, "epay_large_wallet")
+	require.NoError(t, DB.Model(user).Update("quota", int64(4_968_626_948)).Error)
+	order := TopUp{
+		UserId: user.Id, TradeNo: fmt.Sprintf("large-wallet-%d", user.Id),
+		CreateTime: common.GetTimestamp(), PaymentProvider: PaymentProviderEpay,
+		PaymentMethod: "wxpay", EpayChannelRevisionId: 1, Status: common.TopUpStatusPending,
+		Money: 1, BaseQuota: 500_000, BonusQuota: 25_000, CreditQuota: 525_000, Amount: 525_000,
+	}
+	require.NoError(t, order.Insert())
+	t.Cleanup(func() { DB.Delete(&order) })
+	require.NoError(t, CompleteEpayTopup(order.TradeNo))
+	require.NoError(t, CompleteEpayTopup(order.TradeNo))
+	require.NoError(t, DB.First(user, user.Id).Error)
+	require.EqualValues(t, int64(4_969_151_948), user.Quota)
+	require.NoError(t, DB.First(&order, order.Id).Error)
+	require.Equal(t, common.TopUpStatusSuccess, order.Status)
 }
 
 func TestCompleteEpayTopupRejectsInvalidSnapshots(test *testing.T) {
