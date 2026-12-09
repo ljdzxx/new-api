@@ -326,5 +326,11 @@ C:\Users\ray\AppData\Local\Temp\new-api-production-responses-probe\sse-channel31
 - 17:01:13 的后台“模型测试”（管理请求 `20261204090112985709636I7O5SdyS`）明确指定 `model=deepseek-flash`、`endpoint_type=anthropic`、`stream=true`。渠道 368 的测试响应日志以 `<!doctype html>` 开头，按流式测试的 8 KiB 上限截取，截取部分没有 SSE 事件。当前测试逻辑检查 JSON 或 SSE 中的显式错误，HTML 可通过检查并写入“模型测试”消费日志。
 - 同次测试日志记录渠道类型 43（DeepSeek）、Base URL 为 `https://aihub.dog`、模型未映射。生产工作目录的 DeepSeek 适配器在 Claude 格式下拼接 `/anthropic/v1/messages`。对 AIHub 直接发送两笔不带凭据、其余相同的 Messages POST，`/anthropic/v1/messages` 返回 HTTP 200、`text/html`、75,403 字节，页面标题为 `AIHub - AI API Gateway`；`/v1/messages` 返回 HTTP 401、JSON，明确要求 API Key。前者复现故障网页，后者进入 API 鉴权；后者携带有效上游凭据的推理结果尚未验证。
 
+## 2026-12-09 渠道 329 拒绝 Responses WebSocket 请求
+
+- 北京时间 11:54:01，请求 `f69cf73a8b64405c97ef3431ca1b1a62` 在 new-api master（13000）命中渠道 329，模型为 `gpt-6.1-sol`。网关处理 WebSocket 的 `response.create` 时返回 400，错误为 `Responses WebSocket requires an enabled native OpenAI/Codex channel`。排查时 Nginx 的 `newapi_backend` 指向 13000，master 状态探针返回 200。
+- 11:53:00 至 11:55:00（不含结束时刻），master 的渠道 329 有 3 个独立请求 ID 触发相同错误。同窗口该渠道、同模型的 14 条 Responses 选渠日志均为 `channel_type=1`、`api_type=0`（原生 OpenAI）。结合 `relay/responses_handler.go` 的判断，可定位为此次请求使用的渠道设置中 `responses_websocket_enabled` 未生效。此检查发生在向上游发起请求前，并标记跳过重试。未读取数据库配置，无法区分未开启与已保存但运行实例尚未加载。
+- 目标请求在选渠前后各计算一次额度，均为 57523。钱包信任路径记录 `effective_preconsume_quota=0`。本次依据已有生产日志定位，未发起 WebSocket 探针，未核对钱包流水或上游 WebSocket 能力。
+
 本文含内部地址和运维路径，未经要求不公开发布。实际 API Key、SSH 私钥、生产 .env 及未筛选完整日志不写入本文或 Git。
 

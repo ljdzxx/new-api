@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Select, Toast, Typography } from '@douyinfe/semi-ui';
 import { ArrowLeft, RefreshCcw, Sparkles } from 'lucide-react';
@@ -29,6 +29,14 @@ const { Text, Title } = Typography;
 const IMAGE_SITE_URL = 'https://image.jucodex.com';
 const PROMPT_REF_URL = 'https://prompt.doingfb.com';
 
+const isTokenUsable = (token, now = Math.floor(Date.now() / 1000)) => {
+  const expiredTime = Number(token.expired_time);
+  return (
+    token.status === 1 &&
+    (expiredTime === -1 || (Number.isFinite(expiredTime) && expiredTime >= now))
+  );
+};
+
 const ImageGenerationV2 = () => {
   const { t } = useTranslation();
   const [tokens, setTokens] = useState([]);
@@ -38,32 +46,26 @@ const ImageGenerationV2 = () => {
   const [imageSiteUrl, setImageSiteUrl] = useState('');
   const [models, setModels] = useState([]);
   const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState('');
   const [loadedToken, setLoadedToken] = useState(null);
 
-  const usableTokens = useMemo(
-    () => tokens.filter((token) => token.status === 1),
-    [tokens],
-  );
+  const usableTokens = tokens.filter((token) => isTokenUsable(token));
   const selectedToken = usableTokens.find(
     (token) => String(token.id) === selectedTokenId,
   );
   const modelsReady = Boolean(selectedToken && loadedToken === selectedToken);
 
-  const tokenOptions = useMemo(
-    () =>
-      usableTokens.map((token) => ({
-        value: String(token.id),
-        label: (
-          <div className='flex items-center justify-between gap-3 min-w-0'>
-            <span className='truncate'>{token.name || `#${token.id}`}</span>
-            <span className='text-xs text-[var(--semi-color-text-2)] shrink-0'>
-              {token.key ? `sk-${token.key}` : `#${token.id}`}
-            </span>
-          </div>
-        ),
-      })),
-    [usableTokens],
-  );
+  const tokenOptions = usableTokens.map((token) => ({
+    value: String(token.id),
+    label: (
+      <div className='flex items-center justify-between gap-3 min-w-0'>
+        <span className='truncate'>{token.name || `#${token.id}`}</span>
+        <span className='text-xs text-[var(--semi-color-text-2)] shrink-0'>
+          {token.key ? `sk-${token.key}` : `#${token.id}`}
+        </span>
+      </div>
+    ),
+  }));
 
   const loadTokens = async () => {
     setTokensLoading(true);
@@ -76,7 +78,7 @@ const ImageGenerationV2 = () => {
       }
       const items = Array.isArray(data) ? data : data?.items || [];
       setTokens(items);
-      const activeTokens = items.filter((token) => token.status === 1);
+      const activeTokens = items.filter((token) => isTokenUsable(token));
       setSelectedTokenId((current) =>
         activeTokens.some((token) => String(token.id) === current)
           ? current
@@ -98,32 +100,53 @@ const ImageGenerationV2 = () => {
   useEffect(() => {
     let cancelled = false;
     setModels([]);
+    setModelsError('');
     setLoadedToken(null);
     setModelsLoading(Boolean(selectedToken));
     if (!selectedToken) return;
 
     const loadModels = async () => {
       try {
-        const rawKey = await fetchTokenKey(selectedToken.id);
-        if (cancelled) return;
-        const res = await API.get('/v1/models', {
-          headers: { Authorization: `Bearer sk-${rawKey}` },
-          disableDuplicate: true,
-          skipErrorHandler: true,
-        });
-        if (cancelled) return;
-        if (!Array.isArray(res.data?.data)) {
-          throw new Error(
-            res.data?.error?.message || res.data?.message || t('加载模型失败'),
-          );
+        let rawKey;
+        try {
+          rawKey = await fetchTokenKey(selectedToken.id);
+        } catch (error) {
+          if (!cancelled) showError(error);
+          return;
         }
-        const availableModels = [
-          ...new Set(res.data.data.map((model) => model.id).filter(Boolean)),
-        ].sort();
-        setModels(availableModels);
-        setLoadedToken(selectedToken);
-      } catch (error) {
-        if (!cancelled) showError(error);
+
+        if (cancelled) return;
+
+        try {
+          const res = await API.get('/v1/models', {
+            headers: { Authorization: `Bearer sk-${rawKey}` },
+            disableDuplicate: true,
+            skipErrorHandler: true,
+          });
+          if (cancelled) return;
+          if (!Array.isArray(res.data?.data)) {
+            setModelsError(
+              res.data?.error?.message ||
+                res.data?.message ||
+                t('加载模型失败'),
+            );
+            return;
+          }
+          const availableModels = [
+            ...new Set(res.data.data.map((model) => model.id).filter(Boolean)),
+          ].sort();
+          setModels(availableModels);
+          setLoadedToken(selectedToken);
+        } catch (error) {
+          if (!cancelled) {
+            setModelsError(
+              error.response?.data?.error?.message ||
+                error.response?.data?.message ||
+                error.message ||
+                t('加载模型失败'),
+            );
+          }
+        }
       } finally {
         if (!cancelled) setModelsLoading(false);
       }
@@ -137,6 +160,10 @@ const ImageGenerationV2 = () => {
   const handleStart = async () => {
     if (!selectedToken) {
       Toast.warning(t('请先选择生图令牌'));
+      return;
+    }
+    if (!isTokenUsable(selectedToken)) {
+      Toast.warning(t('接口密钥已过期'));
       return;
     }
     if (!modelsReady || modelsLoading || models.length === 0) {
@@ -204,9 +231,14 @@ const ImageGenerationV2 = () => {
             </Button>
           </div>
         </div>
-        {tokens.length > 0 && usableTokens.length === 0 && (
+        {!tokensLoading && usableTokens.length === 0 && (
           <Text type='warning' size='small' className='block mt-2'>
             {t('暂无可用令牌')}
+          </Text>
+        )}
+        {modelsError && (
+          <Text type='danger' size='small' className='block mt-2'>
+            {modelsError}
           </Text>
         )}
         {modelsReady && models.length === 0 && (
