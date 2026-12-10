@@ -115,11 +115,12 @@ func GetUserInvoiceTopUps(c *gin.Context) {
 }
 
 type InvoiceApplyRequest struct {
-	TopUpId  int    `json:"top_up_id"`
-	TopUpIds []int  `json:"top_up_ids"`
-	Title    string `json:"title"`
-	TaxNo    string `json:"tax_no"`
-	Emails   string `json:"emails"`
+	TopUpId         int    `json:"top_up_id"`
+	TopUpIds        []int  `json:"top_up_ids"`
+	Title           string `json:"title"`
+	TaxNo           string `json:"tax_no"`
+	Emails          string `json:"emails"`
+	ApplicantRemark string `json:"applicant_remark"`
 }
 
 // parseInvoiceEmails 解析收票邮箱：支持英文逗号、分号、空格分隔多个邮箱
@@ -162,6 +163,7 @@ func ApplyInvoice(c *gin.Context) {
 	}
 	req.Title = strings.TrimSpace(req.Title)
 	req.TaxNo = strings.TrimSpace(req.TaxNo)
+	req.ApplicantRemark = strings.TrimSpace(req.ApplicantRemark)
 	if len(req.TopUpIds) == 0 && req.TopUpId > 0 {
 		req.TopUpIds = []int{req.TopUpId}
 	}
@@ -201,7 +203,7 @@ func ApplyInvoice(c *gin.Context) {
 
 	setting := operation_setting.GetInvoiceSetting()
 	now := common.GetTimestamp()
-	err = model.ApplyInvoice(userId, req.TopUpIds, req.Title, req.TaxNo, strings.Join(emails, ";"), setting.OnlineTimestamp(), setting.MinAmount, now)
+	err = model.ApplyInvoice(userId, req.TopUpIds, req.Title, req.TaxNo, strings.Join(emails, ";"), req.ApplicantRemark, setting.OnlineTimestamp(), setting.MinAmount, now)
 	if err != nil {
 		switch {
 		case errors.Is(err, model.ErrInvoiceBelowMinimum):

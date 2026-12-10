@@ -20,24 +20,25 @@ const (
 
 // Invoice 用户开票申请
 type Invoice struct {
-	Id            int            `json:"id"`
-	UserId        int            `json:"user_id" gorm:"index"`
-	Username      string         `json:"username" gorm:"-"`
-	PaymentMethod string         `json:"payment_method" gorm:"-"`
-	TopUpId       int            `json:"top_up_id" gorm:"uniqueIndex"`
-	TradeNo       string         `json:"trade_no" gorm:"type:varchar(255);index"`
-	Money         float64        `json:"money"`
-	Title         string         `json:"title" gorm:"type:varchar(255)"`
-	TaxNo         string         `json:"tax_no" gorm:"type:varchar(64)"`
-	Emails        string         `json:"emails" gorm:"type:text"`
-	Status        int            `json:"status" gorm:"index"`
-	FileKey       string         `json:"file_key" gorm:"type:varchar(512)"`
-	Remark        string         `json:"remark" gorm:"type:text"`
-	HandledTime   int64          `json:"handled_time"`
-	CreatedTime   int64          `json:"created_time"`
-	UpdatedTime   int64          `json:"updated_time"`
-	TopUpCount    int            `json:"top_up_count" gorm:"-"`
-	Items         []*InvoiceItem `json:"items,omitempty" gorm:"-"`
+	Id              int            `json:"id"`
+	UserId          int            `json:"user_id" gorm:"index"`
+	Username        string         `json:"username" gorm:"-"`
+	PaymentMethod   string         `json:"payment_method" gorm:"-"`
+	TopUpId         int            `json:"top_up_id" gorm:"uniqueIndex"`
+	TradeNo         string         `json:"trade_no" gorm:"type:varchar(255);index"`
+	Money           float64        `json:"money"`
+	Title           string         `json:"title" gorm:"type:varchar(255)"`
+	TaxNo           string         `json:"tax_no" gorm:"type:varchar(64)"`
+	Emails          string         `json:"emails" gorm:"type:text"`
+	Status          int            `json:"status" gorm:"index"`
+	FileKey         string         `json:"file_key" gorm:"type:varchar(512)"`
+	Remark          string         `json:"remark" gorm:"type:text"`
+	ApplicantRemark string         `json:"applicant_remark" gorm:"type:text"`
+	HandledTime     int64          `json:"handled_time"`
+	CreatedTime     int64          `json:"created_time"`
+	UpdatedTime     int64          `json:"updated_time"`
+	TopUpCount      int            `json:"top_up_count" gorm:"-"`
+	Items           []*InvoiceItem `json:"items,omitempty" gorm:"-"`
 }
 
 // InvoiceItem is an immutable snapshot of a recharge included in an invoice.
@@ -154,7 +155,7 @@ var (
 )
 
 // ApplyInvoice atomically validates and claims all selected top-ups.
-func ApplyInvoice(userID int, topUpIDs []int, title, taxNo, emails string, onlineTs int64, minAmount float64, now int64) error {
+func ApplyInvoice(userID int, topUpIDs []int, title, taxNo, emails, applicantRemark string, onlineTs int64, minAmount float64, now int64) error {
 	if len(topUpIDs) == 0 || math.IsNaN(minAmount) || math.IsInf(minAmount, 0) {
 		return ErrInvoiceInvalidTopUps
 	}
@@ -195,7 +196,12 @@ func ApplyInvoice(userID int, topUpIDs []int, title, taxNo, emails string, onlin
 		if len(claimed) > 0 {
 			return ErrInvoiceTopUpClaimed
 		}
-		invoice := &Invoice{UserId: userID, TopUpId: topUpIDs[0], TradeNo: orderedTopUps[0].TradeNo, Money: total.Round(2).InexactFloat64(), Title: title, TaxNo: taxNo, Emails: emails, Status: InvoiceStatusPending, CreatedTime: now, UpdatedTime: now}
+		invoice := &Invoice{
+			UserId: userID, TopUpId: topUpIDs[0], TradeNo: orderedTopUps[0].TradeNo,
+			Money: total.Round(2).InexactFloat64(), Title: title, TaxNo: taxNo,
+			Emails: emails, ApplicantRemark: applicantRemark, Status: InvoiceStatusPending,
+			CreatedTime: now, UpdatedTime: now,
+		}
 		if err := tx.Create(invoice).Error; err != nil {
 			return err
 		}

@@ -26,6 +26,7 @@ import {
   Input,
   Modal,
   Tag,
+  TextArea,
   Toast,
   Typography,
 } from '@douyinfe/semi-ui';
@@ -102,6 +103,7 @@ const InvoicePage = () => {
   const [applyTitle, setApplyTitle] = useState('');
   const [applyTaxNo, setApplyTaxNo] = useState('');
   const [applyEmails, setApplyEmails] = useState('');
+  const [applicantRemark, setApplicantRemark] = useState('');
   const [applyLoading, setApplyLoading] = useState(false);
 
   const loadConfig = async () => {
@@ -186,6 +188,7 @@ const InvoicePage = () => {
     setApplyTitle(lastInvoiceProfile?.title || '');
     setApplyTaxNo(lastInvoiceProfile?.tax_no || '');
     setApplyEmails(lastInvoiceProfile?.emails || '');
+    setApplicantRemark('');
   };
 
   const submitApply = async () => {
@@ -204,6 +207,7 @@ const InvoicePage = () => {
         title: applyTitle.trim(),
         tax_no: applyTaxNo.trim(),
         emails: applyEmails.trim(),
+        applicant_remark: applicantRemark.trim(),
       });
       const { success, message } = res.data;
       if (success) {
@@ -658,6 +662,17 @@ const InvoicePage = () => {
             <Text type='tertiary' size='small'>
               {t('多个邮箱请使用英文逗号、分号或空格分隔')}
             </Text>
+          </div>
+          <div>
+            <label htmlFor='invoice-applicant-remark' className='block mb-1'>
+              <Text strong>{t('备注（选填）')}</Text>
+            </label>
+            <TextArea
+              id='invoice-applicant-remark'
+              value={applicantRemark}
+              onChange={setApplicantRemark}
+              autosize={{ minRows: 2, maxRows: 5 }}
+            />
           </div>
         </div>
       </Modal>

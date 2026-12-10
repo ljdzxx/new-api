@@ -19,7 +19,6 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Banner,
   Button,
   Card,
   Empty,
@@ -36,11 +35,22 @@ import {
   IllustrationNoResultDark,
 } from '@douyinfe/semi-illustrations';
 import { IconSearch } from '@douyinfe/semi-icons';
-import { FileUp, Mail, Receipt, RefreshCw } from 'lucide-react';
+import {
+  ChevronDown,
+  FileCheck2,
+  FileText,
+  FileUp,
+  Mail,
+  MessageSquareQuote,
+  Receipt,
+  RefreshCw,
+  Upload,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { API, showError, timestamp2string } from '../../helpers';
 import { useIsMobile } from '../../hooks/common/useIsMobile';
 import CardTable from '../../components/common/ui/CardTable';
+import './issue-invoice.css';
 
 const { Text } = Typography;
 
@@ -119,6 +129,12 @@ const InvoiceAdminPage = () => {
       loadInvoices(1, pageSize);
     }
   };
+
+  const issueItems = issueTarget?.items?.length
+    ? issueTarget.items
+    : issueTarget
+      ? [issueTarget]
+      : [];
 
   const openIssueModal = (record) => {
     setIssueTarget(record);
@@ -303,6 +319,17 @@ const InvoiceAdminPage = () => {
         render: (text) => (
           <Text ellipsis={{ showTooltip: true }} style={{ maxWidth: 200 }}>
             {(text || '').split(';').join(', ')}
+          </Text>
+        ),
+      },
+      {
+        title: t('用户备注'),
+        dataIndex: 'applicant_remark',
+        key: 'applicant_remark',
+        width: 180,
+        render: (text) => (
+          <Text ellipsis={{ showTooltip: true }} style={{ maxWidth: 160 }}>
+            {text || '—'}
           </Text>
         ),
       },
@@ -545,79 +572,88 @@ const InvoiceAdminPage = () => {
         confirmLoading={issueLoading}
         okText={t('上传并开具')}
         cancelText={t('取消')}
-        width={isMobile ? '100vw' : 520}
+        width={isMobile ? 'calc(100vw - 24px)' : 560}
+        centered
+        bodyStyle={{ maxHeight: 'calc(100dvh - 160px)', overflowY: 'auto' }}
       >
-        <div className='space-y-2 mb-4'>
-          <div className='flex justify-between'>
-            <Text type='secondary'>{t('充值订单')}</Text>
-            <Text strong>
-              {(issueTarget?.items?.length
-                ? issueTarget.items
-                : [
-                    {
-                      top_up_id: issueTarget?.top_up_id,
-                      trade_no: issueTarget?.trade_no,
-                    },
-                  ]
-              )
-                .map((item) => `#${item.top_up_id} ${item.trade_no || ''}`)
-                .join('，')}
-            </Text>
-          </div>
-          <div className='flex justify-between'>
-            <Text type='secondary'>{t('合计金额')}</Text>
-            <Text strong>
-              {'CNY'} {Number(issueTarget?.money || 0).toFixed(2)}
-            </Text>
-          </div>
-          <div className='flex justify-between'>
-            <Text type='secondary'>{t('公司抬头')}</Text>
-            <Text strong>{issueTarget?.title}</Text>
-          </div>
-          <div className='flex justify-between'>
-            <Text type='secondary'>{t('税号')}</Text>
-            <Text strong>{issueTarget?.tax_no || '-'}</Text>
-          </div>
-          <div className='flex justify-between'>
-            <Text type='secondary'>{t('收票邮箱')}</Text>
-            <Text strong>
-              {(issueTarget?.emails || '').split(';').join(', ')}
-            </Text>
-          </div>
-        </div>
-
-        <Banner
-          type='info'
-          closeIcon={null}
-          className='!rounded-xl mb-4'
-          description={t(
-            '发票文件将上传至 Cloudflare R2 存储，开具后系统会向收票邮箱发送含下载链接的通知邮件。请先在「系统设置-运营设置-发票设置」中完成 R2 配置。',
+        <div className='invoice-issue'>
+          <dl className='invoice-issue__summary'>
+            <div className='invoice-issue__identity'>
+              <dt>{t('公司抬头')}</dt>
+              <dd>{issueTarget?.title}</dd>
+            </div>
+            <div className='invoice-issue__amount'>
+              <dt>{t('合计金额')}</dt>
+              <dd>
+                <small>CNY</small> {Number(issueTarget?.money || 0).toFixed(2)}
+              </dd>
+            </div>
+            <div>
+              <dt>{t('税号')}</dt>
+              <dd>{issueTarget?.tax_no || '—'}</dd>
+            </div>
+            <div>
+              <dt>{t('收票邮箱')}</dt>
+              <dd>{(issueTarget?.emails || '').split(';').join(', ')}</dd>
+            </div>
+            <div className='invoice-issue__orders'>
+              <dt>{t('充值订单')}</dt>
+              <dd>
+                {issueItems.map((item) => (
+                  <div key={item.top_up_id}>
+                    #{item.top_up_id} {item.trade_no}
+                  </div>
+                ))}
+              </dd>
+            </div>
+          </dl>
+          {issueTarget?.applicant_remark && (
+            <section className='invoice-issue__note'>
+              <h3>
+                <MessageSquareQuote size={16} aria-hidden='true' />
+                {t('用户备注')}
+              </h3>
+              <p>{issueTarget.applicant_remark}</p>
+            </section>
           )}
-        />
-
-        <input
-          ref={fileInputRef}
-          type='file'
-          accept='.pdf,.jpg,.jpeg,.png'
-          style={{ display: 'none' }}
-          onChange={(e) => {
-            const file = e.target.files?.[0] || null;
-            setIssueFile(file);
-            e.target.value = '';
-          }}
-        />
-        <div className='flex items-center gap-3'>
-          <Button
-            theme='outline'
-            type='tertiary'
-            icon={<FileUp size={15} />}
+          <input
+            ref={fileInputRef}
+            type='file'
+            accept='.pdf,.jpg,.jpeg,.png'
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const file = e.target.files?.[0] || null;
+              setIssueFile(file);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type='button'
+            className='invoice-issue__file'
+            aria-label={t('选择发票文件')}
+            disabled={issueLoading}
             onClick={() => fileInputRef.current?.click()}
           >
-            {t('选择发票文件')}
-          </Button>
-          <Text type={issueFile ? 'primary' : 'tertiary'} size='small'>
-            {issueFile ? issueFile.name : t('支持 PDF、JPG、PNG，20MB 以内')}
-          </Text>
+            <span className='invoice-issue__file-icon'>
+              {issueFile ? <FileCheck2 size={20} /> : <FileText size={20} />}
+            </span>
+            <span>
+              <strong>{issueFile ? issueFile.name : t('选择发票文件')}</strong>
+              <small>{t('支持 PDF、JPG、PNG，20MB 以内')}</small>
+            </span>
+            <Upload size={17} aria-hidden='true' />
+          </button>
+          <details key={issueTarget?.id} className='invoice-issue__help'>
+            <summary>
+              <ChevronDown size={14} aria-hidden='true' />
+              {t('文件存储与邮件通知')}
+            </summary>
+            <p>
+              {t(
+                '发票文件将上传至 Cloudflare R2 存储，开具后系统会向收票邮箱发送含下载链接的通知邮件。请先在「系统设置-运营设置-发票设置」中完成 R2 配置。',
+              )}
+            </p>
+          </details>
         </div>
       </Modal>
 

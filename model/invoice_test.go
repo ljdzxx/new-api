@@ -94,19 +94,8 @@ func TestInvoiceUniqueTopUpAndRejectedCannotReapply(t *testing.T) {
 	topup := insertInvoiceTopUp(t, user.Id, PaymentProviderEpay, "alipay", common.TopUpStatusSuccess, 500, onlineTs+3600)
 
 	now := common.GetTimestamp()
-	invoice := &Invoice{
-		UserId:      user.Id,
-		TopUpId:     topup.Id,
-		TradeNo:     topup.TradeNo,
-		Money:       topup.Money,
-		Title:       "测试公司",
-		TaxNo:       "91110000TEST00000X",
-		Emails:      "a@example.com;b@example.com",
-		Status:      InvoiceStatusPending,
-		CreatedTime: now,
-		UpdatedTime: now,
-	}
-	require.NoError(t, invoice.Insert())
+	const applicantRemark = "请注明项目名称\n项目：测试项目"
+	require.NoError(t, ApplyInvoice(user.Id, []int{topup.Id}, "测试公司", "91110000TEST00000X", "a@example.com;b@example.com", applicantRemark, onlineTs, 300, now))
 
 	// 同一订单不允许创建第二条申请
 	dup := &Invoice{
@@ -122,9 +111,14 @@ func TestInvoiceUniqueTopUpAndRejectedCannotReapply(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, existing)
 	existing.Status = InvoiceStatusRejected
+	existing.Remark = "请核对税号"
 	require.NoError(t, existing.Update())
-	require.NoError(t, DB.Create(&InvoiceItem{InvoiceId: existing.Id, TopUpId: topup.Id, TradeNo: topup.TradeNo, Money: topup.Money}).Error)
-	err = ApplyInvoice(user.Id, []int{topup.Id}, "重新提交的公司", "", "a@example.com", onlineTs, 300, now+1)
+	invoices, _, err := SearchInvoicesWithFilter(InvoiceFilter{}, &common.PageInfo{Page: 1, PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, invoices, 1)
+	assert.Equal(t, applicantRemark, invoices[0].ApplicantRemark)
+	assert.Equal(t, existing.Remark, invoices[0].Remark)
+	err = ApplyInvoice(user.Id, []int{topup.Id}, "重新提交的公司", "", "a@example.com", "", onlineTs, 300, now+1)
 	assert.ErrorIs(t, err, ErrInvoiceTopUpClaimed)
 }
 
@@ -135,13 +129,14 @@ func TestApplyInvoiceCombinesBelowMinimumTopUps(t *testing.T) {
 	first := insertInvoiceTopUp(t, user.Id, PaymentProviderEpay, "alipay", common.TopUpStatusSuccess, 100, onlineTs+1)
 	second := insertInvoiceTopUp(t, user.Id, PaymentProviderEpay, "wxpay", common.TopUpStatusSuccess, 200, onlineTs+2)
 
-	require.NoError(t, ApplyInvoice(user.Id, []int{first.Id, second.Id}, "合单公司", "TAX", "a@example.com", onlineTs, 300, common.GetTimestamp()))
+	require.NoError(t, ApplyInvoice(user.Id, []int{first.Id, second.Id}, "合单公司", "TAX", "a@example.com", "", onlineTs, 300, common.GetTimestamp()))
 	invoices, total, err := GetUserInvoices(user.Id, &common.PageInfo{Page: 1, PageSize: 10})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), total)
 	require.Len(t, invoices, 1)
 	assert.Equal(t, 300.0, invoices[0].Money)
 	assert.Equal(t, 2, invoices[0].TopUpCount)
+	assert.Empty(t, invoices[0].ApplicantRemark)
 	require.Len(t, invoices[0].Items, 2)
 }
 
@@ -150,12 +145,12 @@ func TestApplyInvoiceRejectsCombinedAmountBelowMinimum(t *testing.T) {
 	user := createRegisteredUser(t, "invoice_below_minimum")
 	onlineTs := time.Date(2026, 8, 1, 0, 0, 0, 0, time.Local).Unix()
 	topup := insertInvoiceTopUp(t, user.Id, PaymentProviderEpay, "alipay", common.TopUpStatusSuccess, 299.99, onlineTs+1)
-	err := ApplyInvoice(user.Id, []int{topup.Id}, "测试公司", "", "a@example.com", onlineTs, 300, common.GetTimestamp())
+	err := ApplyInvoice(user.Id, []int{topup.Id}, "测试公司", "", "a@example.com", "", onlineTs, 300, common.GetTimestamp())
 	assert.ErrorIs(t, err, ErrInvoiceBelowMinimum)
 }
 
 func TestApplyInvoiceRejectsInvalidMinimum(t *testing.T) {
-	err := ApplyInvoice(1, []int{1}, "测试公司", "", "a@example.com", 0, math.NaN(), common.GetTimestamp())
+	err := ApplyInvoice(1, []int{1}, "测试公司", "", "a@example.com", "", 0, math.NaN(), common.GetTimestamp())
 	assert.ErrorIs(t, err, ErrInvoiceInvalidTopUps)
 }
 

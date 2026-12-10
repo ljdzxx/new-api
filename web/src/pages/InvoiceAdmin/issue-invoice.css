@@ -1,0 +1,172 @@
+.invoice-issue {
+  display: grid;
+  gap: 14px;
+  padding: 2px;
+  color: var(--semi-color-text-0);
+  overflow-wrap: anywhere;
+}
+
+.invoice-issue__summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 16px 24px;
+  margin: 0;
+  padding: 18px 20px 14px;
+  border: 1px solid var(--semi-color-border);
+  border-radius: 12px;
+  background: var(--semi-color-fill-0);
+}
+
+.invoice-issue__summary dt,
+.invoice-issue__file small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--semi-color-text-2);
+}
+
+.invoice-issue__summary dd {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.invoice-issue__identity dd {
+  font-size: 20px;
+  font-weight: 650;
+}
+
+.invoice-issue__amount {
+  text-align: right;
+}
+
+.invoice-issue__amount dd {
+  font-size: 24px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.invoice-issue__amount small {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--semi-color-text-2);
+}
+
+.invoice-issue__orders {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--semi-color-border);
+}
+
+.invoice-issue__orders dd {
+  margin: 0;
+  max-height: 5.5em;
+  overflow-y: auto;
+  font:
+    12px/1.65 ui-monospace,
+    monospace;
+  color: var(--semi-color-text-1);
+}
+
+.invoice-issue__note {
+  padding: 13px 18px;
+  border-inline-start: 3px solid var(--semi-color-warning);
+  border-radius: 0 10px 10px 0;
+  background: var(--semi-color-warning-light-default);
+}
+
+.invoice-issue__note h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.invoice-issue__note h3 svg {
+  color: var(--semi-color-warning);
+}
+
+.invoice-issue__note p {
+  margin: 6px 0 0;
+  font-size: 15px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.invoice-issue__file {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 1px dashed var(--semi-color-border);
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.invoice-issue__file:hover:not(:disabled),
+.invoice-issue__file:focus-visible {
+  background: var(--semi-color-primary-light-default);
+  border-color: var(--semi-color-primary);
+}
+
+.invoice-issue__file-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 40px;
+  border-radius: 7px;
+  background: var(--semi-color-primary-light-default);
+  color: var(--semi-color-primary);
+}
+
+.invoice-issue__file small {
+  display: block;
+  margin-top: 3px;
+}
+.invoice-issue__file > svg {
+  color: var(--semi-color-text-2);
+}
+
+.invoice-issue__help {
+  color: var(--semi-color-text-2);
+  font-size: 12px;
+}
+
+.invoice-issue__help summary {
+  width: fit-content;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.invoice-issue__help[open] svg {
+  transform: rotate(180deg);
+}
+.invoice-issue__help p {
+  margin: 6px 0 0 18px;
+  line-height: 1.6;
+}
+
+@media (max-width: 480px) {
+  .invoice-issue__summary {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  .invoice-issue__summary > div:nth-child(3),
+  .invoice-issue__summary > div:nth-child(4) {
+    grid-column: 1 / -1;
+  }
+}
