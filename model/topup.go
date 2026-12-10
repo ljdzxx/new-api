@@ -82,6 +82,7 @@ const (
 	PaymentMethodAffInviter = "aff_inviter"
 	PaymentMethodAffInvitee = "aff_invitee"
 	PaymentMethodBalance    = "balance"
+	PaymentMethodGift       = "gift"
 	PaymentMethodRedemption = "redemption"
 )
 

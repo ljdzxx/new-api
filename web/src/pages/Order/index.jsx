@@ -39,6 +39,7 @@ import { Coins, History, ListChecks, RefreshCw, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import CardTable from '../../components/common/ui/CardTable';
 import { API, timestamp2string } from '../../helpers';
+import { formatWalletQuota } from '../../helpers/quota';
 import { DATE_RANGE_PRESETS } from '../../constants/console.constants';
 
 const { Text } = Typography;
@@ -57,6 +58,7 @@ const PAYMENT_METHOD_MAP = {
   wxpay: '微信',
   mall: '商城',
   redemption: '兑换码',
+  gift: '赠送',
   aff: '邀请奖励',
   aff_inviter: '拉新奖励',
   aff_invitee: '受邀奖励',
@@ -596,6 +598,8 @@ const Order = () => {
         dataIndex: 'amount',
         key: 'amount',
         render: (amount, record) => {
+          if (record.payment_method === 'gift')
+            return formatWalletQuota(record.credit_quota);
           if (isSubscriptionTopup(record)) {
             return (
               <Tag color='purple' shape='circle' size='small'>
@@ -754,6 +758,7 @@ const Order = () => {
                 { label: t('微信'), value: 'wxpay' },
                 { label: t('支付宝'), value: 'alipay' },
                 { label: t('兑换码'), value: 'redemption' },
+                { label: t('赠送'), value: 'gift' },
                 { label: 'Stripe', value: 'stripe' },
                 { label: 'Creem', value: 'creem' },
                 { label: t('商城'), value: 'mall' },

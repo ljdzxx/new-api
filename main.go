@@ -108,6 +108,7 @@ func main() {
 	// Channel daily mark cleanup task (quota-insufficient daily mark expiration)
 	service.StartChannelDailyMarkCleanupTask()
 	service.StartEpayOrderExpiryTask()
+	go service.RunCashbackWorker()
 	service.StartGroupMonitorTasks()
 	// Lottery draw task (deadline-based drawing)
 	service.StartLotteryDrawTask()

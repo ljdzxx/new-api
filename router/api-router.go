@@ -252,6 +252,12 @@ func SetApiRouter(router *gin.Engine) {
 		optionRoute.Use(middleware.RootAuth())
 		{
 			optionRoute.GET("/", controller.GetOptions)
+			optionRoute.POST("/cashback/preview", controller.PreviewCashback)
+			optionRoute.GET("/cashback", controller.RecentCashbacks)
+			optionRoute.GET("/cashback/:id", controller.CashbackProgress)
+			optionRoute.GET("/cashback/:id/failures", controller.CashbackFailures)
+			optionRoute.POST("/cashback/:id/start", controller.StartCashback)
+			optionRoute.POST("/cashback/:id/retry", controller.RetryCashback)
 			optionRoute.GET("/epay/channels", controller.AdminListEpayChannels)
 			optionRoute.POST("/epay/channels", controller.AdminSaveEpayChannel)
 			optionRoute.PUT("/epay/channels/order", controller.AdminReorderEpayChannels)

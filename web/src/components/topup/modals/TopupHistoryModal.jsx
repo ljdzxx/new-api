@@ -38,6 +38,7 @@ import {
 import { Coins, Undo2 } from 'lucide-react';
 import { IconSearch } from '@douyinfe/semi-icons';
 import { API, timestamp2string } from '../../../helpers';
+import { formatWalletQuota } from '../../../helpers/quota';
 import { isAdmin } from '../../../helpers/utils';
 import { useIsMobile } from '../../../hooks/common/useIsMobile';
 
@@ -59,6 +60,7 @@ const PAYMENT_METHOD_MAP = {
   mall: '商城',
   balance: '余额',
   redemption: '兑换码',
+  gift: '赠送',
   aff: '邀请奖励',
   aff_inviter: '拉新奖励',
   aff_invitee: '受邀奖励',
@@ -258,6 +260,8 @@ const TopupHistoryModal = ({ visible, onCancel, t, userId = 0 }) => {
         key: 'amount',
         width: 110,
         render: (amount, record) => {
+          if (record.payment_method === 'gift')
+            return formatWalletQuota(record.credit_quota);
           if (isSubscriptionTopup(record)) {
             return (
               <Tag color='purple' shape='circle' size='small'>

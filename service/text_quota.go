@@ -726,6 +726,7 @@ func PostTextConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, us
 	}
 
 	if err := SettleBilling(ctx, relayInfo, summary.Quota); err != nil {
+		ctx.Set(model.LogBillingUnconfirmed, true)
 		logger.LogError(ctx, "error settling billing: "+err.Error())
 	}
 

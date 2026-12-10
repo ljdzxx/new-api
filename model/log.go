@@ -177,6 +177,9 @@ type RecordConsumeLogParams struct {
 	Other            map[string]interface{} `json:"other"`
 }
 
+// LogBillingUnconfirmed marks usage for which the wallet or subscription settlement failed.
+const LogBillingUnconfirmed = "billing_unconfirmed"
+
 func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams) {
 	if c != nil {
 		c.Set(groupmonitor.SuccessKey, true)
@@ -184,6 +187,13 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	}
 	if !common.LogConsumeEnabled {
 		return
+	}
+	if c != nil && c.GetBool(LogBillingUnconfirmed) {
+		if params.Other == nil {
+			params.Other = make(map[string]interface{})
+		}
+		params.Other[LogBillingUnconfirmed] = true
+		c.Set(LogBillingUnconfirmed, false)
 	}
 	if common.DebugEnabled || common.DebugTraceEnabledForContext(c) {
 		logger.LogInfo(c, fmt.Sprintf("record consume log: userId=%d, params=%s", userId, common.GetJsonString(params)))

@@ -301,6 +301,7 @@ func PostWssConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, mod
 	quotaDelta := quota - relayInfo.WssConsumedQuota
 	if quotaDelta != 0 {
 		if err := PostConsumeQuota(relayInfo, quotaDelta, relayInfo.WssConsumedQuota, true); err != nil {
+			ctx.Set(model.LogBillingUnconfirmed, true)
 			logger.LogError(ctx, "error settling realtime billing: "+err.Error())
 		} else {
 			relayInfo.WssConsumedQuota = quota
@@ -450,6 +451,7 @@ func PostAudioConsumeQuota(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, u
 	}
 
 	if err := SettleBilling(ctx, relayInfo, quota); err != nil {
+		ctx.Set(model.LogBillingUnconfirmed, true)
 		logger.LogError(ctx, "error settling billing: "+err.Error())
 	}
 
