@@ -301,7 +301,6 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 	var audioRatio float64
 	var audioCompletionRatio float64
 	var freeModel bool
-	policyPreConsumeCalculated := false
 	requestBillingRatios := types.PriceData{}
 	if usePrice && meta != nil {
 		for name, ratio := range meta.BillingRatios {
@@ -309,10 +308,6 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 		}
 	}
 	if !usePrice {
-		preConsumedTokens := common.Max(promptTokens, common.PreConsumedQuota)
-		if meta.MaxTokens != 0 {
-			preConsumedTokens += meta.MaxTokens
-		}
 		var success bool
 		var matchName string
 		if activePolicyValues != nil {
@@ -353,6 +348,17 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 		if activePolicyValues != nil {
 			cacheCreationRatio1h = activePolicyValues.CacheCreation1hRatio
 		}
+	} else if meta.ImagePriceRatio != 0 {
+		modelPrice *= meta.ImagePriceRatio
+	}
+
+	switch {
+	case info.RelayFormat == types.RelayFormatOpenAIImage:
+		// Keep the pricing snapshot for settlement. Images reserve zero on every attempt.
+		preConsumeCalculationPath = "image_zero"
+		preConsumeFormula = "0"
+	case !usePrice:
+		preConsumedTokens := common.Max(promptTokens, common.PreConsumedQuota) + meta.MaxTokens
 		scaledPreConsumedTokens, err := scaleTokensByGlobalModelRatioStrict(preConsumedTokens, globalModelRatio)
 		if err != nil {
 			return types.PriceData{}, err
@@ -410,7 +416,6 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 			imageRatio = values.ImageRatio
 			audioRatio = values.AudioRatio
 			audioCompletionRatio = values.AudioCompletionRatio
-			policyPreConsumeCalculated = true
 			activePolicyTier = calculation.TierID
 			if logPreConsumeCalculation {
 				preConsumeCalculationPath = "billing_policy"
@@ -434,11 +439,17 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 				preConsumeFormula = fmt.Sprintf("truncate(%d tokens * (model_ratio %.10g * group_ratio %.10g * service_tier_multiplier %.10g))",
 					scaledPreConsumedTokens, modelRatio, groupRatioInfo.GroupRatio, serviceTierRatio)
 			}
+			if policyAdjustmentMultiplier != 1 {
+				preConsumedQuota, err = common.QuotaFromFloatStrict(float64(preConsumedQuota) * policyAdjustmentMultiplier)
+				if err != nil {
+					return types.PriceData{}, err
+				}
+				if logPreConsumeCalculation {
+					preConsumeFormula = fmt.Sprintf("truncate(%s * policy_adjustment_multiplier %.10g)", preConsumeFormula, policyAdjustmentMultiplier)
+				}
+			}
 		}
-	} else {
-		if meta.ImagePriceRatio != 0 {
-			modelPrice = modelPrice * meta.ImagePriceRatio
-		}
+	default:
 		quotaToPreConsume := modelPrice * common.QuotaPerUnit * groupRatioInfo.GroupRatio * serviceTierRatio
 		quotaToPreConsume = requestBillingRatios.ApplyOtherRatiosToFloat(quotaToPreConsume)
 		quotaToPreConsume *= policyAdjustmentMultiplier
@@ -446,16 +457,6 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 		preConsumedQuota, err = common.QuotaFromFloatStrict(quotaToPreConsume)
 		if err != nil {
 			return types.PriceData{}, err
-		}
-	}
-	if policyAdjustmentMultiplier != 1 && !policyPreConsumeCalculated && !usePrice {
-		var err error
-		preConsumedQuota, err = common.QuotaFromFloatStrict(float64(preConsumedQuota) * policyAdjustmentMultiplier)
-		if err != nil {
-			return types.PriceData{}, err
-		}
-		if logPreConsumeCalculation {
-			preConsumeFormula = fmt.Sprintf("truncate(%s * policy_adjustment_multiplier %.10g)", preConsumeFormula, policyAdjustmentMultiplier)
 		}
 	}
 
@@ -541,7 +542,9 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 			common.GetJsonString(policyAppliedAdjustments), policyAdjustmentMultiplier, common.GetJsonString(priceData),
 		))
 	}
-	observeShadowPreConsume(c, info, promptTokens, meta, priceData)
+	if info.RelayFormat != types.RelayFormatOpenAIImage {
+		observeShadowPreConsume(c, info, promptTokens, meta, priceData)
+	}
 	return priceData, nil
 }
 

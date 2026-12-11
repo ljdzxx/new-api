@@ -1733,8 +1733,8 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 	if strings.TrimSpace(requestId) == "" {
 		return nil, errors.New("requestId is empty")
 	}
-	if amount <= 0 {
-		return nil, errors.New("amount must be > 0")
+	if amount < 0 {
+		return nil, errors.New("pre-consume amount cannot be negative")
 	}
 	now := GetDBTimestamp()
 
@@ -1791,9 +1791,17 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 			usedBefore := sub.AmountUsed
 			if sub.AmountTotal > 0 {
 				remain := sub.AmountTotal - usedBefore
-				if remain < amount {
+				if remain <= 0 || remain < amount {
 					continue
 				}
+			}
+			if amount == 0 {
+				// Select an eligible plan for postpaid settlement without reserving quota.
+				*returnValue = SubscriptionPreConsumeResult{
+					UserSubscriptionId: sub.Id, AmountTotal: sub.AmountTotal,
+					AmountUsedBefore: usedBefore, AmountUsedAfter: usedBefore,
+				}
+				return nil
 			}
 			record := &SubscriptionPreConsumeRecord{
 				RequestId:          requestId,

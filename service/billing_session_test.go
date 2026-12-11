@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -32,6 +33,66 @@ func TestIsSubscriptionUnsupportedGroupError(t *testing.T) {
 		types.ErrorCodeInvalidRequest,
 		http.StatusBadRequest,
 	)))
+}
+
+func TestImageRequestsSettleWithoutReservation(t *testing.T) {
+	qs := operation_setting.GetQuotaSetting()
+	oldMinimum, oldCount := qs.EnablePreConsumeMinBalance, constant.CountToken
+	qs.EnablePreConsumeMinBalance, constant.CountToken = false, true
+	t.Cleanup(func() { qs.EnablePreConsumeMinBalance, constant.CountToken = oldMinimum, oldCount })
+	for _, funding := range []string{"wallet_only", "subscription_only"} {
+		t.Run(funding, func(t *testing.T) {
+			truncate(t)
+			seedUser(t, 9901, 1000)
+			seedToken(t, 9902, 9901, "image-zero-test", 1000)
+			require.NoError(t, model.DB.Create(&model.SubscriptionPlan{
+				Id: 9903, Title: "images", Enabled: true, TotalAmount: 1000, QuotaResetPeriod: model.SubscriptionResetNever,
+			}).Error)
+			require.NoError(t, model.DB.Create(&model.UserSubscription{
+				Id: 9904, UserId: 9901, PlanId: 9903, AmountTotal: 1000, Status: "active", EndTime: time.Now().Add(time.Hour).Unix(),
+			}).Error)
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			info := &relaycommon.RelayInfo{RelayFormat: types.RelayFormatOpenAIImage, UserId: 9901,
+				TokenId: 9902, TokenKey: "image-zero-test", TokenGroup: "default", ForcePreConsume: true,
+				UserSetting: dto.UserSetting{BillingPreference: funding}}
+			for _, path := range []string{"/v1/images/edits", "/v1/images/generations"} {
+				ctx.Request = httptest.NewRequest(http.MethodPost, path, nil)
+				info.RequestId = t.Name() + path
+				tokens, err := EstimateRequestToken(ctx, nil, info)
+				require.NoError(t, err)
+				require.Zero(t, tokens)
+				require.Nil(t, PreConsumeBilling(ctx, 5000, info))
+				session := info.Billing.(*BillingSession)
+				require.Nil(t, session.EnsurePreConsumedQuota(ctx, 9000))
+				require.Zero(t, session.GetPreConsumedQuota())
+				require.False(t, session.NeedsRefund())
+				if path == "/v1/images/edits" {
+					session.Refund(ctx)
+				} else {
+					require.NoError(t, session.Settle(100))
+					require.NoError(t, session.Settle(100))
+				}
+				var user model.User
+				var token model.Token
+				var sub model.UserSubscription
+				require.NoError(t, model.DB.First(&user, 9901).Error)
+				require.NoError(t, model.DB.First(&token, 9902).Error)
+				require.NoError(t, model.DB.First(&sub, 9904).Error)
+				charge := 0
+				if path == "/v1/images/generations" {
+					charge = 100
+				}
+				require.Equal(t, 1000-charge, token.RemainQuota)
+				if funding == "subscription_only" {
+					require.Equal(t, 1000, user.Quota)
+					require.EqualValues(t, charge, sub.AmountUsed)
+				} else {
+					require.Equal(t, 1000-charge, user.Quota)
+					require.Zero(t, sub.AmountUsed)
+				}
+			}
+		})
+	}
 }
 
 func TestLocalQuotaErrorsUseBadRequestStatus(t *testing.T) {

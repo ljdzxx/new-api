@@ -332,5 +332,20 @@ C:\Users\ray\AppData\Local\Temp\new-api-production-responses-probe\sse-channel31
 - 11:53:00 至 11:55:00（不含结束时刻），master 的渠道 329 有 3 个独立请求 ID 触发相同错误。同窗口该渠道、同模型的 14 条 Responses 选渠日志均为 `channel_type=1`、`api_type=0`（原生 OpenAI）。结合 `relay/responses_handler.go` 的判断，可定位为此次请求使用的渠道设置中 `responses_websocket_enabled` 未生效。此检查发生在向上游发起请求前，并标记跳过重试。未读取数据库配置，无法区分未开启与已保存但运行实例尚未加载。
 - 目标请求在选渠前后各计算一次额度，均为 57523。钱包信任路径记录 `effective_preconsume_quota=0`。本次依据已有生产日志定位，未发起 WebSocket 探针，未核对钱包流水或上游 WebSocket 能力。
 
+## 2026-12-11 new-api slave 持续高 CPU
+
+- 用户截图时间为宿主机 07:49:42 UTC（北京时间 15:49:42）。`diag top` 将 PID 2535815 对应到 slave / 13001，master / 13000 的 PID 为 3055967。`diag nginx` 显示 `newapi_backend` 指向 13001。两节点均 healthy，重启计数均为 0。
+- 宿主机有 72 个逻辑 CPU。用只读 SFTP 读取宿主机与上述两进程的 CPU 计数器，三段约 8 秒的差分显示 slave 分别使用约 40.2、34.4、36.7 个核，其中系统态约 0.55–0.69 核。同期 master 使用约 0.03–0.04 核。另一次约 11.5 秒的线程采样合计约 36.2 核，CPU 时间分布在多个线程。slave 当时运行约 23.9 小时，启动以来平均约 21.5 核。
+- UTC 07:49:00–07:50:00，slave 记录 64 笔完成的 `/v1/responses`，其中 60 笔 HTTP 200、2 笔 503、1 笔 502、1 笔 404。源站 Nginx 同分钟同路径的状态计数一致。master 同窗的 12 条 Gin 访问记录均为 `/api/status`。
+- UTC 07:47:00–07:52:00，slave 完成 308 笔 `/v1/responses`，其中 285 笔 HTTP 200。另按请求 ID 对所有路径的 `raw_input_tokens` 预扣计算记录去重，321 笔合计约 3471 万，P50 为 90018，P95 为 249140，最大为 487855。预估和完成分别按各自的日志时间统计，两个集合不完全相同。上述数字衡量输入规模，不能换算为 CPU 时间。
+- 上述 321 笔从本地请求 ID 的生成时间到窗口中首条输入预估记录，墙钟耗时中位数 0.62 秒、P95 2.53 秒、最长 6.35 秒，合计约 275 秒。它只覆盖已到达预估记录的请求与相应处理阶段。计时按请求 ID 中的 UTC 整秒及末尾随机串之前的十进制纳秒余数还原；纳秒字段无左侧补零。
+- 截至本次只读采样，已定位到承接流量的 slave 进程在多线程上持续消耗用户态 CPU。长上下文处理是待验证的线索；尚缺该 PID 高占用期间的函数级 CPU 样本，无法分摊分词、JSON 处理、Go 运行时及其他工作的占比。
+- 随后管理员对同一 PID 采集 15 秒 `perf record -e cpu-clock:u -F 49 -g`。报告约 2.6 万个样本，丢失 0；估算用户态 CPU 时间为 537.7 秒，平均约 35.8 核。`--no-children` 报告中两个热点的直接占比分别为 42.77% 和 11.11%，其调用栈从 `0x1700bcb` 到 `0x1cc1073` 的五帧一致。两者合计约 19.3 核。报告只显示地址；解析 Go 函数时使用调用树中的虚拟地址 `0x1701460` 和 `0x48cdb3`，并使用同一运行二进制的 Go PC 行号表。ray 只读入口无法打开该 root 进程的 `/proc/2535815/exe`。
+- 管理员随后从该进程的可执行文件导出 `.gopclntab`。首个热点 `0x1701460` 对应 `github.com/tiktoken-go/tokenizer/codec.(*Codec).mergePairs`（v0.7.0，`codec.go:126`），第二个 `0x48cdb3` 对应 `runtime.memmove`（`memmove_amd64.s:440`）。二者展示的共同调用链为 `controller.Relay → service.EstimateRequestToken → service.CountTextToken → (*Codec).Count → (*Codec).tokenize`。调用树中的 `0x1d2073f` 映射到 `router/relay-router.go:118`，生产工作目录对应的第 116–118 行为 `POST /v1/responses` 处理函数。已确认高 CPU 的主要热点在向上游转发前的本地输入 token 预估。
+- v0.7.0 的 `mergePairs` 在每轮合并中扫描当前片段的剩余候选，选择最小 rank（第 125–129 行），再从切片移除已合并的项（第 142 行），可能搬移其后的元素。片段越长且合并轮数越多，这两项开销越大。53.88% 是报告中两个热点的直接占比之和；其余样本未逐项归因。本次没有请求级 CPU 样本或输入正文，无法指定触发热点的请求、用户或内容。
+- 参考图专项核实（下列时间均为北京时间）：15:47–15:52，slave 完成 9 笔 `POST /v1/images/edits`、302 笔 `POST /v1/responses`，另有 6 笔 `GET /v1/responses`。源站 Nginx 的图片编辑记录为 7 笔 499、2 笔 200。15:49:55，应用确实记录一次参考图压缩，原始 12,603,948 字节，压缩后 473,070 字节。上述窗口没有函数采样，无法量化压缩对截图当时 CPU 的贡献。
+- 根据 perf 文件修改时间与采集时长，用户提供的 CPU 采样约在 16:18:08–16:18:23。16:16–16:21 的 slave 日志有 415 笔 `POST /v1/responses` 完成、1 笔 `POST /v1/images/edits` 完成。将图片编辑完成日志查至 16:26，并按请求耗时回推：16:16:07 的编辑请求耗时 30.31 秒，下一批最早约在 16:22:36 开始。在可见的已完成图片编辑请求中，没有一笔覆盖约 16:18 的 perf 采样。两个五分钟窗口均无 `POST /v1/images/generations` 完成记录。
+- 本项目生图页面用 multipart `image[]` 上传参考图；Images DTO 的 `CombineText` 仅取 prompt。Responses DTO 将结构化 `input_image` 排除在文本预估之外，媒体 token 另行计算。已核对生产工作目录的两个 DTO、token counter、tokenizer 和路由文件与本地内容一致（忽略换行）。两个既有回归测试和七个临时字段对照全部通过：普通参考图、嵌套工具输出中的结构化图片、生图历史的 `result` 和 Images 的图片字段均不进入分词文本；将相同数据作为 `input_text.text`、字符串工具输出或字符串工具参数时会进入。现有采样无法识别这些文本的具体内容。
+
 本文含内部地址和运维路径，未经要求不公开发布。实际 API Key、SSH 私钥、生产 .env 及未筛选完整日志不写入本文或 Git。
 

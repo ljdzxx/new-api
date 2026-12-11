@@ -172,7 +172,7 @@ func (s *BillingSession) EnsurePreConsumedQuota(c *gin.Context, quota int) *type
 	if s.settled || s.refunded || s.fundingSettled {
 		return types.NewError(fmt.Errorf("billing session already closed"), types.ErrorCodeUpdateDataError, types.ErrOptionWithSkipRetry())
 	}
-	if quota <= s.preConsumedQuota || s.relayInfo.PreConsumePath == preConsumePathMinimumBalance || s.relayInfo.PreConsumePath == preConsumePathTrustQuota {
+	if s.relayInfo.RelayFormat == types.RelayFormatOpenAIImage || quota <= s.preConsumedQuota || s.relayInfo.PreConsumePath == preConsumePathMinimumBalance || s.relayInfo.PreConsumePath == preConsumePathTrustQuota {
 		return nil
 	}
 	delta := quota - s.preConsumedQuota
@@ -296,7 +296,7 @@ func (s *BillingSession) shouldTrust(c *gin.Context) bool {
 		return s.relayInfo.UserQuota > trustQuota
 	case BillingSourceSubscription:
 		// 订阅不能启用信任旁路。原因：
-		// 1. PreConsumeUserSubscription 要求 amount>0 来创建预扣记录并锁定订阅
+		// 1. 正额订阅预扣需要创建预扣记录并锁定订阅
 		// 2. SubscriptionFunding.PreConsume 忽略参数，始终用 s.amount 预扣
 		// 3. 若信任旁路将 effectiveQuota 设为 0，会导致 preConsumedQuota 与实际订阅预扣不一致
 		return false
@@ -426,7 +426,7 @@ func NewBillingSession(c *gin.Context, relayInfo *relaycommon.RelayInfo, preCons
 				types.ErrOptionWithSkipRetry(), types.ErrOptionWithNoRecordErrorLog())
 		}
 		subConsume := int64(preConsumedQuota)
-		if subConsume <= 0 {
+		if subConsume <= 0 && relayInfo.RelayFormat != types.RelayFormatOpenAIImage {
 			subConsume = 1
 		}
 		candidateGroups := SubscriptionCandidateGroups(relayInfo)

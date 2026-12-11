@@ -249,7 +249,7 @@ func TestBillingPolicyPreConsumeRejectsOverflow(t *testing.T) {
 	require.Nil(t, info.Billing)
 }
 
-func TestModelPriceHelperAppliesImageCountOnceForFixedPrice(t *testing.T) {
+func TestModelPriceHelperSkipsImageReservationAndKeepsSettlementPrices(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	originalPolicy := billing_policy.GetConfig()
 	originalPrices := ratio_setting.ModelPrice2JSONString()
@@ -282,42 +282,42 @@ func TestModelPriceHelperAppliesImageCountOnceForFixedPrice(t *testing.T) {
 		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
 		ctx.Set("group", "default")
 		return ctx, &relaycommon.RelayInfo{
+			RelayFormat:     types.RelayFormatOpenAIImage,
 			OriginModelName: model,
 			UserGroup:       "default",
 			UsingGroup:      "default",
 			ChannelMeta:     &relaycommon.ChannelMeta{ChannelModelRatio: 1},
 		}
 	}
-	meta := &types.TokenCountMeta{BillingRatios: map[string]float64{"n": 3}}
+	meta := &types.TokenCountMeta{ImagePriceRatio: 2, BillingRatios: map[string]float64{"n": 3}}
 
 	ctx, info := newInfo("fixed-image-price")
 	priceData, err := ModelPriceHelper(ctx, info, 0, meta)
 	require.NoError(t, err)
-	require.Equal(t, 60000, priceData.QuotaToPreConsume)
-	require.True(t, priceData.HasOtherRatio("n"))
+	require.Zero(t, priceData.QuotaToPreConsume)
+	require.Equal(t, 0.08, priceData.ModelPrice)
+	require.Equal(t, 3.0, priceData.OtherRatios()["n"])
 	require.Equal(t, priceData.OtherRatios(), info.PriceData.OtherRatios())
 
 	ctx, info = newInfo("ratio-image-price")
 	priceData, err = ModelPriceHelper(ctx, info, 0, meta)
 	require.NoError(t, err)
-	require.Equal(t, common.PreConsumedQuota*15, priceData.QuotaToPreConsume)
+	require.Zero(t, priceData.QuotaToPreConsume)
+	require.Equal(t, 15.0, priceData.ModelRatio)
 	require.False(t, priceData.HasOtherRatio("n"))
 
 	ctx, info = newInfo("fractional-image-price")
 	priceData, err = ModelPriceHelper(ctx, info, 0, meta)
 	require.NoError(t, err)
-	// 0.0000012 * 500000 * 3 = 1.8; convert to quota only once.
-	require.Equal(t, 1, priceData.QuotaToPreConsume)
+	require.Zero(t, priceData.QuotaToPreConsume)
 
 	ctx, info = newInfo("overflow-image-price")
-	_, err = ModelPriceHelper(ctx, info, 0, meta)
-	var clamp *common.QuotaClamp
-	require.ErrorAs(t, err, &clamp)
-	require.Equal(t, common.QuotaClampOverflow, clamp.Kind)
-	require.Nil(t, info.Billing)
+	priceData, err = ModelPriceHelper(ctx, info, 0, meta)
+	require.NoError(t, err)
+	require.Zero(t, priceData.QuotaToPreConsume)
 }
 
-func TestBillingPolicyFixedPricePreConsumeAppliesImageCountAndAdjustment(t *testing.T) {
+func TestImageZeroReservationKeepsBillingPolicyAdjustment(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	originalPolicy := billing_policy.GetConfig()
 	originalGroupRatios := ratio_setting.GroupRatio2JSONString()
@@ -337,18 +337,19 @@ func TestBillingPolicyFixedPricePreConsumeAppliesImageCountAndAdjustment(t *test
 	ctx.Request.Header.Set("x-price-adjustment", "double")
 	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
+		RelayFormat:     types.RelayFormatOpenAIImage,
 		OriginModelName: "policy-image-price", UserGroup: "default", UsingGroup: "default",
 		ChannelMeta: &relaycommon.ChannelMeta{ChannelModelRatio: 1},
 	}
 
 	priceData, err := ModelPriceHelper(ctx, info, 0, &types.TokenCountMeta{BillingRatios: map[string]float64{"n": 3}})
 	require.NoError(t, err)
-	require.Equal(t, 120000, priceData.QuotaToPreConsume)
+	require.Zero(t, priceData.QuotaToPreConsume)
 	require.Equal(t, 2.0, priceData.EffectivePolicyAdjustmentMultiplier())
 	require.True(t, priceData.HasOtherRatio("n"))
 }
 
-func TestBillingPolicyShadowFixedPriceAppliesImageCount(t *testing.T) {
+func TestImageZeroReservationSkipsShadowCalculation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	originalPolicy := billing_policy.GetConfig()
 	originalPrices := ratio_setting.ModelPrice2JSONString()
@@ -371,15 +372,16 @@ func TestBillingPolicyShadowFixedPriceAppliesImageCount(t *testing.T) {
 	ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/images/generations", nil)
 	ctx.Set("group", "default")
 	info := &relaycommon.RelayInfo{
+		RelayFormat:     types.RelayFormatOpenAIImage,
 		OriginModelName: "shadow-image-price", UserGroup: "default", UsingGroup: "default",
 		ChannelMeta: &relaycommon.ChannelMeta{ChannelModelRatio: 1},
 	}
 
 	priceData, err := ModelPriceHelper(ctx, info, 0, &types.TokenCountMeta{BillingRatios: map[string]float64{"n": 3}})
 	require.NoError(t, err)
-	require.Equal(t, 60000, priceData.QuotaToPreConsume)
+	require.Zero(t, priceData.QuotaToPreConsume)
 	stats := billing_policy.GetShadowStats()
-	require.EqualValues(t, 1, stats.Observations)
-	require.EqualValues(t, 1, stats.Matches)
+	require.Zero(t, stats.Observations)
+	require.Zero(t, stats.Matches)
 	require.Zero(t, stats.Mismatches)
 }
