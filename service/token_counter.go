@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -178,6 +179,13 @@ func getImageToken(c *gin.Context, fileMeta *types.FileMeta, model string, strea
 	return tiles*tileTokens + baseTokens, nil
 }
 
+func requestContextFromGin(c *gin.Context) context.Context {
+	if c != nil && c.Request != nil {
+		return c.Request.Context()
+	}
+	return context.Background()
+}
+
 func EstimateRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *relaycommon.RelayInfo) (int, error) {
 	// 是否统计token
 	if !constant.CountToken || info.RelayFormat == types.RelayFormatOpenAIImage {
@@ -191,6 +199,12 @@ func EstimateRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *rela
 	if info.RelayFormat == types.RelayFormatOpenAIRealtime {
 		return 0, nil
 	}
+
+	ctx := requestContextFromGin(c)
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+
 	if info.RelayMode == constant2.RelayModeAudioTranscription || info.RelayMode == constant2.RelayModeAudioTranslation {
 		multiForm, err := common.ParseMultipartFormReusable(c)
 		if err != nil {
@@ -199,6 +213,9 @@ func EstimateRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *rela
 		fileHeaders := multiForm.File["file"]
 		totalAudioToken := 0
 		for _, fileHeader := range fileHeaders {
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
 			file, err := fileHeader.Open()
 			if err != nil {
 				return 0, fmt.Errorf("error opening audio file: %v", err)
@@ -206,7 +223,7 @@ func EstimateRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *rela
 			defer file.Close()
 			// get ext and io.seeker
 			ext := filepath.Ext(fileHeader.Filename)
-			duration, err := common.GetAudioDuration(c.Request.Context(), file, ext)
+			duration, err := common.GetAudioDuration(ctx, file, ext)
 			if err != nil {
 				return 0, fmt.Errorf("error getting audio duration: %v", err)
 			}
@@ -233,7 +250,11 @@ func EstimateRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *rela
 	if meta.TokenType == types.TokenTypeTextNumber {
 		tkm += utf8.RuneCountInString(meta.CombineText)
 	} else {
-		tkm += CountTextToken(meta.CombineText, model)
+		textTokens, err := CountTextTokenWithContext(ctx, meta.CombineText, model)
+		if err != nil {
+			return 0, err
+		}
+		tkm += textTokens
 	}
 
 	if info.RelayFormat == types.RelayFormatOpenAI {
@@ -261,6 +282,9 @@ func EstimateRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *rela
 
 	// 使用统一的文件服务获取文件类型
 	for _, file := range meta.Files {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		if file.Source == nil {
 			continue
 		}
@@ -282,6 +306,9 @@ func EstimateRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *rela
 	}
 
 	for i, file := range meta.Files {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		switch file.FileType {
 		case types.FileTypeImage:
 			if common.IsOpenAITextModel(model) {
@@ -406,16 +433,43 @@ func CountAudioTokenOutput(audioBase64 string, audioFormat string) (int, error) 
 	return common.QuotaFromFloat(duration / 60 * 200 / 0.24), nil
 }
 
-// CountTextToken 统计文本的token数量，仅OpenAI模型使用tokenizer，其余模型使用估算
-func CountTextToken(text string, model string) int {
+// CountTextTokenWithContext 统计文本的 token 数量，支持通过 context 及时中断。
+// OpenAI 文本模型在阈值内使用分块 tiktoken 计数以避免超长连续片段触发 O(L^2) 退化，
+// 超出阈值时自动降级为 O(N) 线性估算；其余模型使用线性估算。
+func CountTextTokenWithContext(ctx context.Context, text string, model string) (int, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+	}
 	if text == "" {
-		return 0
+		return 0, nil
 	}
 	if common.IsOpenAITextModel(model) {
+		if len(text) > tokenizerFallbackThresholdBytes {
+			return estimateOpenAITokenFallbackWithContext(ctx, model, text)
+		}
 		tokenEncoder := getTokenEncoder(model)
-		return getTokenNum(tokenEncoder, text)
-	} else {
-		// 非openai模型，使用tiktoken-go计算没有意义，使用估算节省资源
-		return EstimateTokenByModel(model, text)
+		return getTokenNumWithContext(ctx, tokenEncoder, text)
 	}
+	// 非openai模型，使用tiktoken-go计算没有意义，使用估算节省资源
+	return estimateTokenByModelWithContext(ctx, model, text)
+}
+
+func estimateOpenAITokenFallbackWithContext(ctx context.Context, model string, text string) (int, error) {
+	est, err := estimateTokenByModelWithContext(ctx, model, text)
+	if err != nil {
+		return 0, err
+	}
+	minTokens := len(text) / tokenizerFallbackMinBytesPerToken
+	if est < minTokens {
+		return minTokens, nil
+	}
+	return est, nil
+}
+
+// CountTextToken 统计文本的token数量，仅OpenAI模型使用tokenizer，其余模型使用估算
+func CountTextToken(text string, model string) int {
+	tkm, _ := CountTextTokenWithContext(nil, text, model)
+	return tkm
 }

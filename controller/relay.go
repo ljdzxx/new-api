@@ -300,6 +300,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		return
 	}
 
+	if c.Request != nil && c.Request.Context().Err() != nil {
+		newAPIError = types.NewClientDisconnectedError(c.Request.Context().Err())
+		return
+	}
+
 	needSensitiveCheck := setting.ShouldCheckPromptSensitive()
 	needCountToken := constant.CountToken
 	// Avoid building huge CombineText (strings.Join) when token counting and sensitive check are both disabled.
@@ -321,6 +326,10 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 
 	tokens, err := service.EstimateRequestToken(c, meta, relayInfo)
 	if err != nil {
+		if c.Request != nil && c.Request.Context().Err() != nil {
+			newAPIError = types.NewClientDisconnectedError(c.Request.Context().Err())
+			return
+		}
 		if relayFormat == types.RelayFormatClaude {
 			logClaudeRelayError(c, "token estimate failed: request_id=%s err=%s origin_model=%q", requestId, err.Error(), relayInfo.OriginModelName)
 		}

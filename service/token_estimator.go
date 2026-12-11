@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"math"
 	"strings"
 	"sync"
@@ -75,6 +76,17 @@ func EstimateToken(provider Provider, text string) int {
 }
 
 func estimateTokenChecked(provider Provider, text string) (int, *common.QuotaClamp) {
+	count, clamp, _ := estimateTokenCheckedWithContext(nil, provider, text)
+	return count, clamp
+}
+
+func estimateTokenCheckedWithContext(ctx context.Context, provider Provider, text string) (int, *common.QuotaClamp, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return 0, nil, err
+		}
+	}
+
 	m := getMultipliers(provider)
 	var count float64
 
@@ -86,8 +98,16 @@ func estimateTokenChecked(provider Provider, text string) (int, *common.QuotaCla
 		Number
 	)
 	currentWordType := None
+	steps := 0
 
 	for _, r := range text {
+		steps++
+		if ctx != nil && steps&0x3FFF == 0 {
+			if err := ctx.Err(); err != nil {
+				return 0, nil, err
+			}
+		}
+
 		// 1. 处理空格和换行符
 		if unicode.IsSpace(r) {
 			currentWordType = None
@@ -152,7 +172,8 @@ func estimateTokenChecked(provider Provider, text string) (int, *common.QuotaCla
 	}
 
 	// 向上取整并加上基础 padding
-	return common.QuotaFromFloatChecked(math.Ceil(count) + float64(m.BasePad))
+	tokens, clamp := common.QuotaFromFloatChecked(math.Ceil(count) + float64(m.BasePad))
+	return tokens, clamp, nil
 }
 
 // 辅助：判断是否为 CJK 字符
@@ -184,6 +205,9 @@ func isEmoji(r rune) bool {
 
 // 辅助：判断是否为数学符号
 func isMathSymbol(r rune) bool {
+	if r < 0x80 {
+		return false
+	}
 	// 数学运算符和符号
 	// 基本数学符号：∑ ∫ ∂ √ ∞ ≤ ≥ ≠ ≈ ± × ÷
 	// 上下标数字：² ³ ¹ ⁴ ⁵ ⁶ ⁷ ⁸ ⁹ ⁰
@@ -212,27 +236,38 @@ func isMathSymbol(r rune) bool {
 // 辅助：判断是否为URL分隔符（tokenizer对这些优化较好）
 func isURLDelim(r rune) bool {
 	// URL中常见的分隔符，tokenizer通常优化处理
-	urlDelims := "/:?&=;#%"
-	for _, d := range urlDelims {
-		if r == d {
-			return true
-		}
+	switch r {
+	case '/', ':', '?', '&', '=', ';', '#', '%':
+		return true
+	default:
+		return false
 	}
-	return false
 }
 
 func EstimateTokenByModel(model, text string) int {
-	// strings.Contains(model, "gpt-4o")
+	count, _ := estimateTokenByModelWithContext(nil, model, text)
+	return count
+}
+
+func estimateTokenByModelWithContext(ctx context.Context, model, text string) (int, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+	}
 	if text == "" {
-		return 0
+		return 0, nil
 	}
 
-	model = strings.ToLower(model)
-	if strings.Contains(model, "gemini") {
-		return EstimateToken(Gemini, text)
-	} else if strings.Contains(model, "claude") {
-		return EstimateToken(Claude, text)
+	var provider Provider
+	lowerModel := strings.ToLower(model)
+	if strings.Contains(lowerModel, "gemini") {
+		provider = Gemini
+	} else if strings.Contains(lowerModel, "claude") {
+		provider = Claude
 	} else {
-		return EstimateToken(OpenAI, text)
+		provider = OpenAI
 	}
+	tokens, _, err := estimateTokenCheckedWithContext(ctx, provider, text)
+	return tokens, err
 }

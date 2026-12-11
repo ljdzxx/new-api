@@ -15,15 +15,31 @@ import (
 )
 
 func estimateGeminiRequestToken(c *gin.Context, meta *types.TokenCountMeta, info *relaycommon.RelayInfo, model string) (int, error) {
-	tokens, clamp := estimateTokenChecked(Gemini, meta.CombineText)
+	ctx := requestContextFromGin(c)
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	var (
+		tokens int
+		clamp  *common.QuotaClamp
+		err    error
+	)
 	if meta.TokenType == types.TokenTypeTextNumber {
 		tokens, clamp = common.QuotaFromFloatChecked(float64(utf8.RuneCountInString(meta.CombineText)))
+	} else {
+		tokens, clamp, err = estimateTokenCheckedWithContext(ctx, Gemini, meta.CombineText)
+		if err != nil {
+			return 0, err
+		}
 	}
 	if clamp != nil && info.QuotaClamp == nil {
 		info.QuotaClamp = clamp
 	}
 	total := float64(tokens)
 	for _, file := range meta.Files {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
 		if file == nil || file.Source == nil {
 			continue
 		}
