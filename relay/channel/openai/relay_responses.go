@@ -46,7 +46,8 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		logger.LogError(c, "failed to record Responses continuation binding: "+err.Error())
 	}
 
-	// Only the client copy is scaled. responsesResponse remains raw for billing.
+	// Only the client copy is scaled. responsesResponse and rawResponseBody remain raw for billing.
+	rawResponseBody := responseBody
 	if helper.ShouldScaleResponseUsage(info) {
 		responseBody, err = helper.PatchResponseUsageJSONForRelay(responseBody, types.RelayFormatOpenAIResponses, info)
 		if err != nil {
@@ -73,18 +74,19 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		}
 		usage.BillingUsage = dto.NewOpenAIResponsesBillingUsage(responsesResponse.Usage)
 	}
-	if info == nil || info.ResponsesUsageInfo == nil || info.ResponsesUsageInfo.BuiltInTools == nil {
+	if info == nil {
 		return &usage, nil
 	}
-	// 解析 Tools 用量
-	for _, tool := range responsesResponse.Tools {
-		buildToolinfo, ok := info.ResponsesUsageInfo.BuiltInTools[common.Interface2String(tool["type"])]
-		if !ok || buildToolinfo == nil {
-			logger.LogError(c, fmt.Sprintf("BuiltInTools not found for tool type: %v", tool["type"]))
-			continue
+	// Count actual tool invocations from Output (not tool declarations).
+	for i := range responsesResponse.Output {
+		switch responsesResponse.Output[i].Type {
+		case dto.BuildInCallWebSearchCall:
+			info.CountOpenAIWebSearchCall(&responsesResponse.Output[i])
+		case dto.BuildInCallFileSearchCall:
+			info.CountResponsesFileSearchCall()
 		}
-		buildToolinfo.CallCount++
 	}
+	info.ApplyOpenAIResponsesToolUsage(rawResponseBody)
 	return &usage, nil
 }
 
@@ -201,6 +203,9 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 						c.Set("image_generation_call_size", streamResponse.Response.GetSize())
 					}
 				}
+				if count, ok := info.ApplyOpenAIResponsesToolUsage(common.StringToByteSlice(data)); ok && count > 0 {
+					common.SetContextKey(c, constant.ContextKeyResponsesBillableStreamOutput, true)
+				}
 			case "response.output_text.delta":
 				// 处理输出文本
 				if streamResponse.Delta != "" {
@@ -212,18 +217,12 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 				if streamResponse.Item != nil {
 					switch streamResponse.Item.Type {
 					case dto.BuildInCallWebSearchCall:
-						if info != nil && info.ResponsesUsageInfo != nil && info.ResponsesUsageInfo.BuiltInTools != nil {
-							if webSearchTool, exists := info.ResponsesUsageInfo.BuiltInTools[dto.BuildInToolWebSearchPreview]; exists && webSearchTool != nil {
-								common.SetContextKey(c, constant.ContextKeyResponsesBillableStreamOutput, true)
-								webSearchTool.CallCount++
-							}
+						if info.CountOpenAIWebSearchCall(streamResponse.Item) {
+							common.SetContextKey(c, constant.ContextKeyResponsesBillableStreamOutput, true)
 						}
 					case dto.BuildInCallFileSearchCall:
-						if info != nil && info.ResponsesUsageInfo != nil && info.ResponsesUsageInfo.BuiltInTools != nil {
-							if fileSearchTool, exists := info.ResponsesUsageInfo.BuiltInTools[dto.BuildInToolFileSearch]; exists && fileSearchTool != nil {
-								common.SetContextKey(c, constant.ContextKeyResponsesBillableStreamOutput, true)
-								fileSearchTool.CallCount++
-							}
+						if info.CountResponsesFileSearchCall() {
+							common.SetContextKey(c, constant.ContextKeyResponsesBillableStreamOutput, true)
 						}
 					}
 				}

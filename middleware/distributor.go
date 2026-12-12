@@ -362,7 +362,7 @@ func shouldRejectClientCompactModel(path string, modelName string) bool {
 	if !strings.HasSuffix(modelName, ratio_setting.CompactModelSuffix) {
 		return false
 	}
-	return path == "/v1/responses" || path == "/v1/chat/completions" || path == "/v1/responses/compact"
+	return path == "/v1/responses" || path == "/v1/chat/completions" || path == "/v1/responses/compact" || path == "/v1/alpha/search"
 }
 
 // getModelFromRequest 从请求中读取模型信息

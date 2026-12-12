@@ -66,6 +66,17 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	}
 
 	info.RecordUpstreamUsage(responsesResp.Usage)
+	if info != nil {
+		for i := range responsesResp.Output {
+			switch responsesResp.Output[i].Type {
+			case dto.BuildInCallWebSearchCall:
+				info.CountOpenAIWebSearchCall(&responsesResp.Output[i])
+			case dto.BuildInCallFileSearchCall:
+				info.CountResponsesFileSearchCall()
+			}
+		}
+		info.ApplyOpenAIResponsesToolUsage(body)
+	}
 	if usage == nil || usage.TotalTokens == 0 {
 		text := service.ExtractOutputTextFromResponses(&responsesResp)
 		usage = service.ResponseText2Usage(c, text, info.UpstreamModelName, info.GetEstimatePromptTokens())
@@ -395,6 +406,14 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			if streamResp.Item == nil {
 				break
 			}
+			if streamResp.Type == dto.ResponsesOutputTypeItemDone && info != nil {
+				switch streamResp.Item.Type {
+				case dto.BuildInCallWebSearchCall:
+					info.CountOpenAIWebSearchCall(streamResp.Item)
+				case dto.BuildInCallFileSearchCall:
+					info.CountResponsesFileSearchCall()
+				}
+			}
 			if streamResp.Item.Type != "function_call" {
 				break
 			}
@@ -477,6 +496,9 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 						usage.CompletionTokenDetails.ReasoningTokens = streamResp.Response.Usage.CompletionTokenDetails.ReasoningTokens
 					}
 				}
+			}
+			if info != nil {
+				info.ApplyOpenAIResponsesToolUsage(common.StringToByteSlice(data))
 			}
 
 			if !sendStartIfNeeded() {

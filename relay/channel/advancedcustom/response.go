@@ -201,7 +201,7 @@ func (s *responseState) item(item gjson.Result, index int, done bool) error {
 			call.emitted = true
 		}
 	case "web_search_call":
-		if done && item.Get("status").String() == "completed" && !s.searches[id] {
+		if done && relaycommon.IsBillableCompletedWebSearchGJSON(item) && !s.searches[id] {
 			s.searches[id] = true
 			s.info.SetBillableToolCount(dto.BuildInToolWebSearchPreview, len(s.searches))
 		}
@@ -295,6 +295,9 @@ func (s *responseState) complete(response gjson.Result) error {
 		if err := s.item(item, i, true); err != nil {
 			return err
 		}
+	}
+	if count, ok := relaycommon.ResponsesWebSearchRequests([]byte(response.Raw)); ok {
+		s.info.SetBillableToolCount(dto.BuildInToolWebSearchPreview, count)
 	}
 	for _, call := range s.calls {
 		if !call.emitted {

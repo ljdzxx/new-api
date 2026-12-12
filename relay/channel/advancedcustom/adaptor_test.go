@@ -176,3 +176,23 @@ func TestCitationSnapshotsDoNotDuplicateAndUseUTF8Offsets(t *testing.T) {
 	require.Len(t, last.Get("candidates.0.groundingMetadata.groundingChunks").Array(), 1)
 	require.EqualValues(t, 6, last.Get("candidates.0.groundingMetadata.groundingSupports.0.segment.endIndex").Int())
 }
+
+func TestResponsesWebSearchFiltersFreeActionsAndHonorsToolUsage(t *testing.T) {
+	c, _, info := testContext()
+	body := `{"id":"resp_ws","model":"gpt-5","status":"completed","output":[` +
+		`{"type":"web_search_call","id":"w1","status":"completed","action":{"type":"search","query":"go"}},` +
+		`{"type":"web_search_call","id":"w2","status":"completed","action":{"type":"open_page","url":"https://go.dev"}},` +
+		`{"type":"web_search_call","id":"w3","status":"completed","action":{"type":"find_in_page","pattern":"chan"}},` +
+		`{"type":"web_search_call","id":"w4","status":"failed","action":{"type":"search","query":"go"}}` +
+		`],"usage":{"input_tokens":20,"output_tokens":5}}`
+	_, err := responsesToGemini(c, info, &http.Response{Body: io.NopCloser(strings.NewReader(body))})
+	require.Nil(t, err)
+	require.Equal(t, 1, info.ResponsesUsageInfo.BuiltInTools[dto.BuildInToolWebSearchPreview].CallCount)
+
+	c2, _, info2 := testContext()
+	withToolUsage := strings.TrimSuffix(body, "}") + `,"tool_usage":{"web_search":{"num_requests":3}}}`
+	_, err = responsesToGemini(c2, info2, &http.Response{Body: io.NopCloser(strings.NewReader(withToolUsage))})
+	require.Nil(t, err)
+	require.Equal(t, 3, info2.ResponsesUsageInfo.BuiltInTools[dto.BuildInToolWebSearchPreview].CallCount)
+}
+

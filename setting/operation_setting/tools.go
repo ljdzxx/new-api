@@ -52,23 +52,28 @@ func GetGeminiGoogleSearchBilling(modelName string) (string, float64) {
 	return "google_search", GeminiGoogleSearchQueryPrice
 }
 
-func GetWebSearchPricePerThousand(modelName string, contextSize string) float64 {
-	// 确定模型类型
-	// https://platform.openai.com/docs/pricing Web search 价格按模型类型收费
-	// 新版计费规则不再关联 search context size，故在const区域将各size的价格设为一致。
-	// gpt-5, gpt-5-mini, gpt-5-nano 和 o 系列模型价格为 10.00 美元/千次调用，产生额外 token 计入 input_tokens
-	// gpt-4o, gpt-4.1, gpt-4o-mini 和 gpt-4.1-mini 价格为 25.00 美元/千次调用，不产生额外 token
-	isNormalPriceModel :=
-		strings.HasPrefix(modelName, "o3") ||
-			strings.HasPrefix(modelName, "o4") ||
-			strings.HasPrefix(modelName, "gpt-5")
-	var priceWebSearchPerThousandCalls float64
-	if isNormalPriceModel {
-		priceWebSearchPerThousandCalls = WebSearchPrice
-	} else {
-		priceWebSearchPerThousandCalls = WebSearchPriceHigh
+// IsWebSearchPremium 判断是否命中旧版 $25/千次 的预览版网页搜索高价档位。
+// 标准 web_search（含 web_search_2* 日期版本）以及非 gpt-4o/gpt-4.1 系列模型
+// （如 gpt-5*、o3*、o4*、codex-* 等）均按 $10/千次 标准档计费；
+// 仅 gpt-4o* 与 gpt-4.1* 使用 web_search_preview（或 *-search-preview 模型）时按 $25/千次 计费。
+func IsWebSearchPremium(toolName string, modelName string) bool {
+	tool := strings.ToLower(strings.TrimSpace(toolName))
+	if tool == "web_search" || strings.HasPrefix(tool, "web_search_2") {
+		return false
 	}
-	return priceWebSearchPerThousandCalls
+	model := strings.ToLower(strings.TrimSpace(modelName))
+	return strings.HasPrefix(model, "gpt-4o") || strings.HasPrefix(model, "gpt-4.1")
+}
+
+func GetWebSearchPriceForToolPerThousand(toolName string, modelName string, contextSize string) float64 {
+	if IsWebSearchPremium(toolName, modelName) {
+		return WebSearchPriceHigh
+	}
+	return WebSearchPrice
+}
+
+func GetWebSearchPricePerThousand(modelName string, contextSize string) float64 {
+	return GetWebSearchPriceForToolPerThousand("", modelName, contextSize)
 }
 
 func GetFileSearchPricePerThousand() float64 {

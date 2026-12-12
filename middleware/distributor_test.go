@@ -156,6 +156,7 @@ func TestCompactVirtualModelEndpointRestriction(t *testing.T) {
 	require.True(t, shouldRejectClientCompactModel("/v1/chat/completions", "gpt-5.4-openai-compact"))
 	require.True(t, shouldRejectClientCompactModel("/v1/responses", "gpt-5.4-openai-compact"))
 	require.True(t, shouldRejectClientCompactModel("/v1/responses/compact", "gpt-5.4-openai-compact"))
+	require.True(t, shouldRejectClientCompactModel("/v1/alpha/search", "gpt-5.4-openai-compact"))
 	require.False(t, shouldRejectClientCompactModel("/v1/responses", "gpt-5.4"))
 	require.False(t, shouldRejectClientCompactModel("/v1/responses/compact", "gpt-5.4"))
 }

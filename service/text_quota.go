@@ -74,6 +74,7 @@ type textQuotaSummary struct {
 	PolicyError               error
 	MissingUpstreamUsage      bool
 	WebSearchBillingModel     string
+	WebSearchToolName         string
 }
 
 func cacheWriteTokensTotal(summary textQuotaSummary) int {
@@ -105,13 +106,13 @@ func hasBillableTokenUsage(summary textQuotaSummary) bool {
 func billingPolicyToolUsage(ctx *gin.Context, summary textQuotaSummary) map[string]int64 {
 	usage := make(map[string]int64)
 	if summary.WebSearchCallCount > 0 {
-		key := billing_policy.ToolWebSearchPremium
 		searchModel := summary.WebSearchBillingModel
 		if searchModel == "" {
 			searchModel = summary.ModelName
 		}
-		if strings.HasPrefix(searchModel, "o3") || strings.HasPrefix(searchModel, "o4") || strings.HasPrefix(searchModel, "gpt-5") {
-			key = billing_policy.ToolWebSearchStandard
+		key := billing_policy.ToolWebSearchStandard
+		if operation_setting.IsWebSearchPremium(summary.WebSearchToolName, searchModel) {
+			key = billing_policy.ToolWebSearchPremium
 		}
 		usage[key] = int64(summary.WebSearchCallCount)
 	}
@@ -297,20 +298,19 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 	ratio := dModelRatio.Mul(dGroupRatio)
 
 	var dWebSearchQuota decimal.Decimal
-	if relayInfo.ResponsesUsageInfo != nil {
-		if webSearchTool, exists := relayInfo.ResponsesUsageInfo.BuiltInTools[dto.BuildInToolWebSearchPreview]; exists && webSearchTool.CallCount > 0 {
-			summary.WebSearchCallCount = webSearchTool.CallCount
-			searchModel := summary.ModelName
-			if relayInfo.ChannelMeta != nil && relayInfo.ChannelType == constant.ChannelTypeAdvancedCustom {
-				searchModel = relayInfo.UpstreamModelName
-			}
-			summary.WebSearchPrice = operation_setting.GetWebSearchPricePerThousand(searchModel, webSearchTool.SearchContextSize)
-			summary.WebSearchBillingModel = searchModel
-			dWebSearchQuota = decimal.NewFromFloat(summary.WebSearchPrice).
-				Mul(decimal.NewFromInt(int64(webSearchTool.CallCount))).
-				Div(decimal.NewFromInt(1000)).Mul(dGroupRatio).Mul(dQuotaPerUnit)
+	if webSearchCount, webSearchToolName, searchContextSize := relayInfo.OpenAIWebSearchUsage(); webSearchCount > 0 {
+		summary.WebSearchCallCount = webSearchCount
+		summary.WebSearchToolName = webSearchToolName
+		searchModel := summary.ModelName
+		if relayInfo.ChannelMeta != nil && relayInfo.ChannelType == constant.ChannelTypeAdvancedCustom {
+			searchModel = relayInfo.UpstreamModelName
 		}
-	} else if strings.HasSuffix(summary.ModelName, "search-preview") {
+		summary.WebSearchPrice = operation_setting.GetWebSearchPriceForToolPerThousand(webSearchToolName, searchModel, searchContextSize)
+		summary.WebSearchBillingModel = searchModel
+		dWebSearchQuota = decimal.NewFromFloat(summary.WebSearchPrice).
+			Mul(decimal.NewFromInt(int64(webSearchCount))).
+			Div(decimal.NewFromInt(1000)).Mul(dGroupRatio).Mul(dQuotaPerUnit)
+	} else if relayInfo.ResponsesUsageInfo == nil && strings.HasSuffix(summary.ModelName, "search-preview") {
 		searchContextSize := ctx.GetString("chat_completion_web_search_context_size")
 		if searchContextSize == "" {
 			searchContextSize = "medium"
@@ -444,6 +444,16 @@ func calculateTextQuotaSummary(ctx *gin.Context, relayInfo *relaycommon.RelayInf
 				summary.PolicyError = err
 				logger.LogError(ctx, "active billing policy returned invalid total; settling at frozen pre-consume instead of legacy fallback: "+err.Error())
 			} else {
+				if summary.WebSearchCallCount > 0 {
+					for _, item := range calculation.LineItems {
+						if item.Field == billing_policy.ToolWebSearchStandard || item.Field == billing_policy.ToolWebSearchPremium {
+							if price, priceErr := decimal.NewFromString(item.UnitPrice); priceErr == nil {
+								summary.WebSearchPrice = price.InexactFloat64()
+							}
+							break
+						}
+					}
+				}
 				if summary.GeminiSearchCallCount > 0 {
 					for _, item := range calculation.LineItems {
 						if item.Field == summary.GeminiSearchBillingKey {
